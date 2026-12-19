@@ -1,0 +1,310 @@
+import Darwin
+import Dispatch
+import FanCore
+import Foundation
+
+/// The rules of the root helper. One client, two commands, and Automatic on every fault.
+///
+/// Lines to the client: `ready`, `busy`, `ok`, `error <text>` (`error sleeping`: try again after wake) and `cancelled <heat|fault> <yes|no> <text>`.
+/// `cancelled` means that the helper ended the manual speed. `yes` means that the SMC confirmed Automatic.
+/// It always comes before the `error` of the same command.
+/// All work is on one queue. No write to a client can block it.
+public final class HelperServer {
+    public struct Timing {
+        public var heatCheck: TimeInterval, exitDelay: TimeInterval, busyDelay: TimeInterval
+        public init(heatCheck: TimeInterval = 2, exitDelay: TimeInterval = 15, busyDelay: TimeInterval = 0.5) {
+            self.heatCheck = heatCheck; self.exitDelay = exitDelay; self.busyDelay = busyDelay
+        }
+    }
+
+    private let listener: ClientListener
+    private let fans: FanController
+    private let heat: HeatSensor
+    private let timing: Timing
+    private let log: (String) -> Void
+    private let exit: () -> Void
+    private let queue = DispatchQueue(label: "local.fanterm.helper")
+
+    private var client: ClientLink?
+    /// Clients that arrived before the end of the old client was seen.
+    private var waiting: [ClientLink] = []
+    private var input: [UInt8] = []
+    private var heatTimer: DispatchSourceTimer?
+    private var exitTimer: DispatchWorkItem?
+    private var lastAutomatic: DispatchTime?
+    private var unreadable = 0
+    /// True from the first write of a speed until Automatic is confirmed.
+    private var manual = false
+    /// True from the sleep notice until the wake. A speed then waits for the wake.
+    private var sleeping = false
+
+    public init(listener: ClientListener, fans: FanController, heat: HeatSensor, timing: Timing = Timing(),
+                log: @escaping (String) -> Void, exit: @escaping () -> Void) {
+        self.listener = listener; self.fans = fans; self.heat = heat
+        self.timing = timing; self.log = log; self.exit = exit
+    }
+
+    /// Writes Automatic, then accepts clients. Writing Automatic first repairs the state after a crash.
+    public func start() {
+        queue.sync {
+            manual = true
+            goAutomatic("start")
+            listener.start(on: queue, events: ClientEvents(
+                connected: { [unowned self] in connected($0) },
+                received: { [unowned self] in receive($1, from: $0) },
+                ended: { [unowned self] link in
+                    waiting.removeAll { $0 === link }
+                    if client === link { lostClient() } else { link.close() }
+                }))
+            exitSoon()
+        }
+    }
+
+    /// Writes Automatic and stops. For SIGTERM. Returns false if Automatic is not confirmed in the time.
+    @discardableResult
+    public func stop(tryFor seconds: TimeInterval = 5) -> Bool {
+        interrupt.set(true)
+        return queue.sync {
+            let end = DispatchTime.now() + seconds
+            while !goAutomatic("stop"), DispatchTime.now() < end { usleep(100_000) }
+            listener.stop()
+            dropClient()
+            exitTimer?.cancel(); heatTimer?.cancel(); heatTimer = nil
+            return !manual
+        }
+    }
+
+    /// The Mac goes to sleep: the fans go to Automatic, so that they can stop. macOS waits until this returns.
+    /// The client gets no message, so the app keeps its speed and sends it again after wake.
+    /// Returns false if Automatic is not confirmed in the time. The heat timer then keeps trying.
+    @discardableResult
+    public func willSleep(tryFor seconds: TimeInterval = 2) -> Bool {
+        interrupt.set(true) // a command can wait for the fans of an M4, and the sleep must not wait for it
+        return queue.sync {
+            sleeping = true
+            interrupt.set(false)
+            let end = DispatchTime.now() + seconds
+            while !goAutomatic("sleep"), DispatchTime.now() < end { usleep(100_000) }
+            return !manual
+        }
+    }
+
+    /// The Mac wakes, also for a short maintenance wake. The helper sets no speed by itself.
+    public func didWake() { queue.async { self.sleeping = false } }
+
+    /// Call this when macOS reports a new thermal pressure level.
+    public func pressureChanged() { queue.async { if self.manual { self.checkHeat() } } }
+
+    // MARK: Clients
+
+    private func connected(_ link: ClientLink) {
+        // The old client can be gone already, with its end not seen yet.
+        if client?.isGone == true { lostClient() }
+        guard client != nil else { return accept(link) }
+        waiting.append(link)
+        queue.asyncAfter(deadline: .now() + timing.busyDelay) { [weak self] in
+            guard let self, waiting.contains(where: { $0 === link }) else { return }
+            waiting.removeAll { $0 === link }
+            if client == nil { accept(link) } else { _ = link.send("busy"); link.close() }
+        }
+    }
+
+    private func accept(_ link: ClientLink) {
+        exitTimer?.cancel(); exitTimer = nil
+        input = []
+        client = link
+        log("client connected")
+        reply("ready")
+    }
+
+    private func receive(_ bytes: [UInt8], from link: ClientLink) {
+        guard client === link else { return }
+        let more = input.contains(10)
+        input += bytes
+        guard input.count <= 512 else { log("refused too much input"); return lostClient() }
+        if !more { performNextLine(link) }
+    }
+
+    /// One line for each turn of the queue, so that a stop or a heat check never waits for more than one command.
+    private func performNextLine(_ link: ClientLink) {
+        guard client === link else { return }
+        guard let end = input.firstIndex(of: 10) else {
+            if input.count > 32 { log("refused a long line"); lostClient() }
+            return
+        }
+        let line = input[..<end]
+        input.removeSubrange(...end)
+        let more = input.contains(10)
+        perform(String(bytes: line, encoding: .utf8).flatMap(FanCommand.init(line:)))
+        if more { queue.async { [weak self] in self?.performNextLine(link) } }
+        else if client === link, input.count > 32 { log("refused a long line"); lostClient() }
+    }
+
+    /// Exact CPU time of this process. One line each 5 minutes while a speed is held, so it costs nothing.
+    private func reportCPU() {
+        let now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW), cpu = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)
+        if let last = lastReport {
+            guard now - last.time >= 300_000_000_000 else { return }
+            let part = Double(cpu - last.cpu) / Double(now - last.time) * 100
+            log(String(format: "helper CPU %.4f%% of one core in %.0f s", part, Double(now - last.time) / 1e9))
+        }
+        lastReport = (now, cpu)
+    }
+    private var lastReport: (time: UInt64, cpu: UInt64)?
+
+    private func lostClient() {
+        goAutomatic("client gone")
+        dropClient()
+        exitSoon()
+    }
+
+    private func dropClient() {
+        client?.close()
+        client = nil
+        input = []
+    }
+
+    private func reply(_ line: String) {
+        if let client, !client.send(line) { lostClient() }
+    }
+
+    private func exitSoon() {
+        exitTimer?.cancel()
+        let work = DispatchWorkItem { [unowned self] in
+            guard client == nil, waiting.isEmpty else { return }
+            // Never exit while a fan can still be manual.
+            if manual { goAutomatic("retry"); exitSoon() } else { log("exit, no client"); exit() }
+        }
+        exitTimer = work
+        queue.asyncAfter(deadline: .now() + timing.exitDelay, execute: work)
+    }
+
+    // MARK: Commands
+
+    private func perform(_ command: FanCommand?) {
+        switch command {
+        case nil:
+            log("refused a bad command")
+            reply("error bad command")
+        case .auto:
+            // Always write: another program can hold a speed that this helper did not set.
+            manual = true
+            reply(goAutomatic("command") ? "ok" : "error the SMC did not confirm Automatic")
+        case .set(let fan, let rpm):
+            guard fans.limits.indices.contains(fan), fans.limits[fan].contains(rpm) else {
+                return reply("error \(FanError.outOfRange)")
+            }
+            guard !sleeping else { return reply("error sleeping") }
+            switch heat.readAll() {
+            case .tooHot(let why):
+                cancel("heat", why)
+                return reply("error too hot: \(why)")
+            case .unreadable:
+                cancel("fault", Self.notReadable)
+                return reply("error \(Self.notReadable)")
+            case .safe: break
+            }
+            manual = true
+            startHeatTimer()
+            let start = DispatchTime.now()
+            func seconds(since time: DispatchTime? = nil) -> String {
+                String(format: "%.1f s", Double(DispatchTime.now().uptimeNanoseconds - (time ?? start).uptimeNanoseconds) / 1e9)
+            }
+            // On an M4, the time that macOS needs to release the fans can depend on both values.
+            if fans.hasSwitch { log("fan \(fan) to \(rpm): \(fans.raw)" + (lastAutomatic.map { ", \(seconds(since: $0)) after Automatic" } ?? "")) }
+            var hot: String?, faults = 0
+            do {
+                // On an M4 this can take 40 s, and nobody controls the fans for a part of it. So look at the same faults as the timer.
+                var nextCheck = start + timing.heatCheck
+                try fans.set(fan: fan, rpm: rpm) { [self] in
+                    guard !interrupt.isSet, client?.isGone != true else { return false }
+                    guard DispatchTime.now() >= nextCheck else { return true }
+                    nextCheck = DispatchTime.now() + timing.heatCheck
+                    switch heat.read() {
+                    case .safe: faults = 0
+                    case .tooHot(let why): hot = why
+                    case .unreadable: faults += 1
+                    }
+                    return hot == nil && faults < 3
+                }
+                log("fan \(fan) set to \(rpm) in \(seconds())")
+                reply("ok")
+            } catch FanError.interrupted {
+                log("fan \(fan) not set, stopped after \(seconds())")
+                if interrupt.isSet { goAutomatic("interrupted"); return reply("error sleeping") }
+                if let hot { cancel("heat", hot); return reply("error too hot: \(hot)") }
+                if faults >= 3 { cancel("fault", Self.notReadable); return reply("error \(Self.notReadable)") }
+                lostClient()
+            } catch {
+                log("fan \(fan) not set after \(seconds()): \(error) (\(fans.raw))")
+                goAutomatic("write failed")
+                reply("error \(error)")
+            }
+        }
+    }
+
+    @discardableResult
+    private func goAutomatic(_ why: String) -> Bool {
+        guard manual else { return true }
+        do {
+            try fans.automatic()
+            manual = false
+            automaticFailed = false
+            heatTimer?.cancel(); heatTimer = nil
+            lastAutomatic = DispatchTime.now()
+            log("Automatic: \(why) (\(fans.raw))")
+            return true
+        } catch {
+            // The heat timer keeps trying.
+            log("AUTOMATIC FAILED (\(why)): \(error) (\(fans.raw))")
+            automaticFailed = true
+            startHeatTimer()
+            return false
+        }
+    }
+    private var automaticFailed = false
+    /// Set from another thread. It ends a command that waits for the fans.
+    private let interrupt = Flag()
+    private static let notReadable = "temperature not readable"
+
+    // MARK: Heat
+
+    private func startHeatTimer() {
+        guard heatTimer == nil else { return }
+        unreadable = 0
+        lastReport = nil
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + timing.heatCheck, repeating: timing.heatCheck,
+                       leeway: .milliseconds(Int(timing.heatCheck * 100)))
+        timer.setEventHandler { [unowned self] in checkHeat() }
+        timer.resume()
+        heatTimer = timer
+    }
+
+    private func checkHeat() {
+        reportCPU()
+        if automaticFailed { goAutomatic("retry"); return }
+        switch heat.read() {
+        case .safe: unreadable = 0
+        case .tooHot(let why): cancel("heat", why)
+        case .unreadable:
+            // Sensors can be silent for a short time after wake.
+            unreadable += 1
+            if unreadable >= 3 { cancel("fault", Self.notReadable) }
+        }
+    }
+
+    /// Fans first, then the message. A client that does not answer thus cannot delay the fans.
+    private func cancel(_ kind: String, _ why: String) {
+        let confirmed = goAutomatic("\(kind), \(why)")
+        reply("cancelled \(kind) \(confirmed ? "yes" : "no") \(why)")
+    }
+}
+
+/// A value that two threads can use.
+final class Flag {
+    private let lock = NSLock()
+    private var value = false
+    var isSet: Bool { lock.lock(); defer { lock.unlock() }; return value }
+    func set(_ new: Bool) { lock.lock(); value = new; lock.unlock() }
+}

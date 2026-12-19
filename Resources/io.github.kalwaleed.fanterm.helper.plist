@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key><string>io.github.kalwaleed.fanterm.helper</string>
+	<key>BundleProgram</key><string>Contents/MacOS/fanterm-helper</string>
+	<!-- Start again after a crash. This also starts the helper one time at boot. -->
+	<key>KeepAlive</key>
+	<dict><key>SuccessfulExit</key><false/></dict>
+	<!-- Every program can send to this service. macOS drops the messages of all programs except the signed app. -->
+	<key>MachServices</key>
+	<dict><key>io.github.kalwaleed.fanterm.helper</key><true/></dict>
+	<!-- The heat check is most important at full load, so launchd must not slow it. -->
+	<key>ProcessType</key><string>Interactive</string>
+	<key>ExitTimeOut</key><integer>10</integer>
+</dict>
+</plist>
