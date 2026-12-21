@@ -305,6 +305,30 @@ final class Client {
         usleep(300_000)
         #expect(rig.target(0) == 3000 && rig.mode(0) == .manual)
     }
+    @Test func aSpeedAfterAFailedAutomaticConfirmsAutomaticFirst() throws {
+        // A long time between heat checks, so that only the command can repair the state.
+        let rig = try Rig(timing: .init(heatCheck: 5, exitDelay: 0.3, busyDelay: 0.1)), c = Client(rig)
+        _ = c.line(); _ = c.ask("set 0 2500"); _ = c.ask("set 1 2500")
+        rig.smc.failing = ["F1md"]
+        #expect(c.ask("auto")?.hasPrefix("error") == true)
+        rig.smc.failing = []
+        #expect(c.ask("set 0 3000") == "ok")
+        #expect(rig.lines.contains { $0.hasPrefix("Automatic: before a new speed") })
+        #expect(rig.target(0) == 3000 && rig.mode(0) == .manual && rig.mode(1) == .automatic)
+    }
+    @Test func aSpeedIsRefusedWhileAutomaticStaysFailed() throws {
+        let rig = try Rig(), c = Client(rig)
+        _ = c.line(); _ = c.ask("set 0 2500"); _ = c.ask("set 1 2500")
+        rig.smc.failing = ["F1md"]
+        #expect(c.ask("auto")?.hasPrefix("error") == true)
+        let targets = rig.smc.writes.filter { $0.hasSuffix("Tg") }.count
+        #expect(c.ask("set 0 3000") == "error the SMC did not confirm Automatic")
+        usleep(200_000)
+        #expect(rig.smc.writes.filter { $0.hasSuffix("Tg") }.count == targets && rig.mode(0) == .automatic)
+        rig.smc.failing = []
+        #expect(rig.eventually { rig.automatic })
+        #expect(c.ask("set 0 3000") == "ok")
+    }
     @Test func autoRepairsTheSpeedOfAnotherProgram() throws {
         let rig = try Rig(), c = Client(rig)
         _ = c.line()

@@ -189,12 +189,15 @@ public final class HelperServer {
         case .auto:
             // Always write: another program can hold a speed that this helper did not set.
             manual = true
-            reply(goAutomatic("command") ? "ok" : "error the SMC did not confirm Automatic")
+            reply(goAutomatic("command") ? "ok" : "error \(Self.notAutomatic)")
         case .set(let fan, let rpm):
             guard fans.limits.indices.contains(fan), fans.limits[fan].contains(rpm) else {
                 return reply("error \(FanError.outOfRange)")
             }
             guard !sleeping else { return reply("error sleeping") }
+            // An Automatic that failed is still open, and the heat timer would end this speed with no message.
+            // So confirm Automatic first, or set nothing.
+            if automaticFailed, !goAutomatic("before a new speed") { return reply("error \(Self.notAutomatic)") }
             switch heat.readAll() {
             case .tooHot(let why):
                 cancel("heat", why)
@@ -266,6 +269,7 @@ public final class HelperServer {
     /// Set from another thread. It ends a command that waits for the fans.
     private let interrupt = Flag()
     private static let notReadable = "temperature not readable"
+    private static let notAutomatic = "the SMC did not confirm Automatic"
 
     // MARK: Heat
 
