@@ -70,6 +70,12 @@ public final class SMC: SMCPort {
         return (block.dataType, block.dataSize)
     }
 
+    /// The type and size of a key, with no read of its value.
+    public func type(of key: String) throws -> (type: String, size: Int) {
+        let (type, size) = try info(key)
+        return (fourCCString(type), Int(size))
+    }
+
     public func read(_ key: String) throws -> SMCValue {
         let (type, size) = try info(key)
         guard size <= 32 else { throw SMCError.wrongType(key: key, found: fourCCString(type), size: Int(size)) }

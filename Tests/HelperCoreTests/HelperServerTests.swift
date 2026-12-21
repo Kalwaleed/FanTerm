@@ -325,6 +325,35 @@ final class Client {
         rig.core = 106
         #expect(c.line() == "cancelled heat yes 106 C")
     }
+    @Test func coreHeatIsSeenWhenTheQuickSensorStaysLow() throws {
+        let rig = try Rig(), c = Client(rig)
+        _ = c.line(); rig.quick = 60; rig.core = 60
+        #expect(c.ask("set 0 1350") == "ok")
+        rig.core = 106 // the quick sensor stays at 60 C
+        #expect(c.line() == "cancelled heat yes 106 C")
+        #expect(rig.automatic)
+    }
+    @Test func silentCoresAreAFaultWhenTheQuickSensorIsLow() throws {
+        let rig = try Rig(), c = Client(rig)
+        _ = c.line(); _ = c.ask("set 0 1350")
+        rig.core = nil // the quick sensor stays at 50 C
+        #expect(c.line() == "cancelled fault yes temperature not readable")
+    }
+    @Test func theQuickSensorIsComparedDuringAHeldSpeed() {
+        var quick: Float = 60, core: Float = 60, scans = 0
+        let heat = HeatSensor(fullScanEvery: 3, quick: { quick }, hottestCore: { scans += 1; return core }, pressure: { .nominal })
+        #expect(heat.readAll() == .safe && scans == 1)
+        for _ in 0..<2 { #expect(heat.read() == .safe) }
+        #expect(scans == 1)
+        core = 80 // 20 C above the quick sensor: seen at the next full scan
+        #expect(heat.read() == .safe && scans == 2)
+        quick = 50
+        #expect(heat.read() == .safe && scans == 3) // not trusted: the cores decide each time
+    }
+    @Test func coreKeysAreChosenByTypeNotByARead() {
+        let types = ["Tp01": ("flt ", 4), "Tg05": ("flt ", 4), "Tp0X": ("ui8 ", 1), "TVDM": ("flt ", 4)]
+        #expect(HeatSensor.coreKeys(["Tp01", "Tg05", "Tp0X", "TVDM", "Tp09", "F0Ac"]) { types[$0] } == ["Tp01", "Tg05"])
+    }
     @Test func failedWriteReturnsToAutomatic() throws {
         let rig = try Rig(), c = Client(rig)
         _ = c.line(); _ = c.ask("set 1 2500")
