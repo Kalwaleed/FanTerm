@@ -48,6 +48,16 @@ func controller(_ smc: SimulatedSMC) throws -> FanController {
 }
 
 @Suite struct Controller {
+    @Test func aSwitchOfAnotherTypeIsNotSupported() {
+        let smc = SimulatedSMC(); smc.keys["Ftst"] = .rpm(0)
+        #expect(throws: FanError.notSupported("switch has type flt , size 4")) { try controller(smc) }
+    }
+    @Test func limitsWithNoWholeSpeedAreNotSupported() {
+        let smc = SimulatedSMC(); smc.keys["F0Mn"] = .rpm(1000.2); smc.keys["F0Mx"] = .rpm(1000.8)
+        #expect(throws: FanError.notSupported("limits of fan 0")) { try controller(smc) }
+        smc.keys["F0Mx"] = .rpm(1001.5) // one whole speed is not a range
+        #expect(throws: FanError.notSupported("limits of fan 0")) { try controller(smc) }
+    }
     @Test func readsFans() throws {
         let c = try controller(SimulatedSMC())
         #expect(c.limits == [FanLimits(min: 1350, max: 6250), FanLimits(min: 1350, max: 6750)])

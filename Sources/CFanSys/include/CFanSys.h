@@ -33,7 +33,8 @@ _Static_assert(offsetof(fan_smc_block, result) == 40, "result offset");
 _Static_assert(offsetof(fan_smc_block, command) == 42, "command offset");
 _Static_assert(offsetof(fan_smc_block, bytes) == 48, "bytes offset");
 
-// Sends one block. Returns the IOKit result. The caller also checks `result`.
+// Sends one block. Returns the IOKit result, or kIOReturnUnderrun when the reply is not one block.
+// The caller also checks `result`.
 kern_return_t fan_smc_call(io_connect_t connection, fan_smc_block *block);
 
 // CPU time of one process in nanoseconds, or -1 if it cannot be read.

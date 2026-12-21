@@ -104,17 +104,24 @@ public final class FanController {
     public init(port: SMCPort, settle: TimeInterval = 1, unlockTime: TimeInterval = 30, returnTime: TimeInterval = 10) throws {
         self.port = port
         self.settle = settle; self.unlockTime = unlockTime; self.returnTime = returnTime
-        do { hasSwitch = try port.read(Self.switchKey).byte != nil }
-        catch SMCError.refused(_, 0x84) { hasSwitch = false } // no such key
+        let found: SMCValue?
+        do { found = try port.read(Self.switchKey) }
+        catch SMCError.refused(_, 0x84) { found = nil } // no such key
         // Another fault must not hide the switch, because then nobody would turn it off.
         catch { throw FanError.notSupported("switch not readable") }
+        // A switch of another type is not the switch that this knows. It is not the same as no switch.
+        if let found, found.byte == nil { throw FanError.notSupported("switch has type \(found.type), size \(found.bytes.count)") }
+        hasSwitch = found != nil
         guard let count = try port.read("FNum").byte, (1...8).contains(count) else {
             throw FanError.notSupported("no fans")
         }
         limits = try (0..<Int(count)).map { fan in
             guard let low = try port.read("F\(fan)Mn").float, let high = try port.read("F\(fan)Mx").float,
                   low > 0, high > low, high < 20_000 else { throw FanError.notSupported("limits of fan \(fan)") }
-            return FanLimits(min: Int(low.rounded(.up)), max: Int(high.rounded(.down)))
+            // The whole numbers inside the limits. Limits less than 1 RPM apart can have none, and `min...max` then stops the program.
+            let whole = (min: Int(low.rounded(.up)), max: Int(high.rounded(.down)))
+            guard whole.min < whole.max else { throw FanError.notSupported("limits of fan \(fan)") }
+            return FanLimits(min: whole.min, max: whole.max)
         }
         let indices = limits.indices
         // Check the key, not its value: an unknown mode must not stop the write of Automatic.

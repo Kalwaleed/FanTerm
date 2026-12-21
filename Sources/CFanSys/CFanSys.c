@@ -5,8 +5,11 @@ kern_return_t fan_smc_call(io_connect_t connection, fan_smc_block *block) {
     fan_smc_block reply = {0};
     size_t size = sizeof(reply);
     kern_return_t kr = IOConnectCallStructMethod(connection, 2, block, sizeof(*block), &reply, &size);
-    if (kr == KERN_SUCCESS) *block = reply;
-    return kr;
+    if (kr != KERN_SUCCESS) return kr;
+    // A reply of another size is not this struct, so its fields mean nothing.
+    if (size != sizeof(reply)) return kIOReturnUnderrun;
+    *block = reply;
+    return KERN_SUCCESS;
 }
 
 int64_t fan_cpu_nanoseconds(int pid) {
