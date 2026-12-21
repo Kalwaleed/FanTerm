@@ -26,14 +26,15 @@ final class Rig {
     var pressure: ThermalPressure? { get { locked { _pressure } } set { locked { _pressure = newValue } } }
     var exits: Int { locked { _exits } }
 
-    init(smc: SimulatedSMC = SimulatedSMC(), limit: Float = 105, before: (SimulatedSMC) throws -> Void = { _ in }) throws {
+    init(smc: SimulatedSMC = SimulatedSMC(), limit: Float = 105,
+         timing: HelperServer.Timing = .init(heatCheck: 0.05, exitDelay: 0.3, busyDelay: 0.1), before: (SimulatedSMC) throws -> Void = { _ in }) throws {
         self.smc = smc
         smc.showDelay = 0.01
         try before(smc)
         server = HelperServer(
             listener: try #require(SocketListener(path: path)), fans: try FanController(port: smc, settle: 0.1, unlockTime: 1, returnTime: 0.2),
             heat: HeatSensor(limit: limit, quick: { self.quick }, hottestCore: { usleep(20_000); return self.core }, pressure: { self.pressure }),
-            timing: .init(heatCheck: 0.05, exitDelay: 0.3, busyDelay: 0.1), log: { line in self.locked { self._lines.append(line) } }, exit: { self.locked { self._exits += 1 } })
+            timing: timing, log: { line in self.locked { self._lines.append(line) } }, exit: { self.locked { self._exits += 1 } })
         server.start()
     }
 
