@@ -12,8 +12,11 @@ import Foundation
 public final class HelperServer {
     public struct Timing {
         public var heatCheck: TimeInterval, exitDelay: TimeInterval, busyDelay: TimeInterval
-        public init(heatCheck: TimeInterval = 2, exitDelay: TimeInterval = 15, busyDelay: TimeInterval = 0.5) {
-            self.heatCheck = heatCheck; self.exitDelay = exitDelay; self.busyDelay = busyDelay
+        /// On an M4, the longest time that a fan can be without control. The app sends one command for each fan, so the state is
+        /// normal for a moment. No command makes this time longer.
+        public var noControlGrace: TimeInterval
+        public init(heatCheck: TimeInterval = 2, exitDelay: TimeInterval = 15, busyDelay: TimeInterval = 0.5, noControlGrace: TimeInterval = 10) {
+            self.heatCheck = heatCheck; self.exitDelay = exitDelay; self.busyDelay = busyDelay; self.noControlGrace = noControlGrace
         }
     }
 
@@ -276,6 +279,7 @@ public final class HelperServer {
     private func startHeatTimer() {
         guard heatTimer == nil else { return }
         unreadable = 0
+        noControlSince = nil
         lastReport = nil
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + timing.heatCheck, repeating: timing.heatCheck,
@@ -296,7 +300,20 @@ public final class HelperServer {
             unreadable += 1
             if unreadable >= 3 { cancel("fault", Self.notReadable) }
         }
+        checkControl()
     }
+
+    /// On an M4, macOS controls no fan while the switch is on. A fan that is not manual then has no control at all,
+    /// for example when a client sets only one fan. That must not last.
+    private func checkControl() {
+        guard manual, !automaticFailed, fans.hasFanWithNoControl else { noControlSince = nil; return }
+        let now = DispatchTime.now()
+        guard let since = noControlSince else { noControlSince = now; return }
+        if now >= since + timing.noControlGrace { cancel("fault", "a fan had no control") }
+    }
+    /// When a heat check first saw a fan without control. A check never runs during a command.
+    /// Each start of the heat timer clears it, so a fault of an old speed does not end a new one.
+    private var noControlSince: DispatchTime?
 
     /// Fans first, then the message. A client that does not answer thus cannot delay the fans.
     private func cancel(_ kind: String, _ why: String) {

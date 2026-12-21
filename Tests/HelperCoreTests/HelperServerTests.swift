@@ -138,6 +138,34 @@ final class Client {
         #expect(c.ask("auto") == "ok")
         #expect(rig.automatic)
     }
+    @Test func m4OneFanAloneIsCancelled() throws {
+        let rig = try Rig(smc: .m4(), timing: .init(heatCheck: 0.05, exitDelay: 0.3, busyDelay: 0.1, noControlGrace: 0.3)), c = Client(rig)
+        #expect(c.line() == "ready")
+        #expect(c.ask("set 0 2500") == "ok")
+        #expect(rig.switchIsOn && rig.mode(1) == .automatic) // nobody controls fan 1
+        #expect(c.line() == "cancelled fault yes a fan had no control")
+        #expect(rig.eventually { rig.automatic })
+        // The old fault must not end the next speed.
+        #expect(c.ask("set 0 2500") == "ok"); #expect(c.ask("set 1 2500") == "ok")
+        usleep(700_000)
+        #expect(rig.switchIsOn && rig.mode(0) == .manual && rig.mode(1) == .manual)
+        #expect(rig.lines.filter { $0.contains("no control") }.count == 1)
+    }
+    @Test func m4AllFansManualAreKept() throws {
+        let rig = try Rig(smc: .m4(), timing: .init(heatCheck: 0.05, exitDelay: 0.3, busyDelay: 0.1, noControlGrace: 0.3)), c = Client(rig)
+        _ = c.line()
+        #expect(c.ask("set 0 2500") == "ok"); #expect(c.ask("set 1 2500") == "ok")
+        usleep(700_000)
+        #expect(rig.switchIsOn && rig.mode(0) == .manual && rig.mode(1) == .manual)
+        #expect(!rig.lines.contains { $0.contains("no control") })
+    }
+    @Test func oneFanAloneIsKeptOnAMacWithNoSwitch() throws {
+        let rig = try Rig(timing: .init(heatCheck: 0.05, exitDelay: 0.3, busyDelay: 0.1, noControlGrace: 0.1)), c = Client(rig)
+        _ = c.line()
+        #expect(c.ask("set 0 2500") == "ok")
+        usleep(400_000)
+        #expect(rig.mode(0) == .manual && rig.mode(1) == .automatic)
+    }
     @Test func m4StartTurnsTheSwitchOffAfterACrash() throws {
         let rig = try Rig(smc: .m4()) { try $0.write("Ftst", SMCValue(type: "ui8 ", bytes: [1])) }
         #expect(rig.automatic)

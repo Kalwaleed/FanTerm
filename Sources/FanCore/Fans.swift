@@ -144,6 +144,11 @@ public final class FanController {
     public var isAutomatic: Bool { !isSwitchOn && noneIsManual }
     /// No fan is manual, but the switch is on, so nobody controls the fans. Only on an M4.
     public var isReturning: Bool { isSwitchOn && noneIsManual }
+    /// The switch is on and a fan is not manual, so nobody controls that fan. Only on an M4, and it costs nothing on other Macs.
+    /// A mode that is not readable counts as not manual.
+    public var hasFanWithNoControl: Bool {
+        hasSwitch && isSwitchOn && limits.indices.contains { rawMode($0) != FanMode.manual.rawValue }
+    }
     private var noneIsManual: Bool { limits.indices.allSatisfy { (try? state($0))?.mode == .automatic } }
     private func rawMode(_ fan: Int) -> UInt8? { (try? port.read(modeKey(fan)))?.byte }
     /// The values in the SMC, for a log. For example `modes 3 3, switch 0`.
