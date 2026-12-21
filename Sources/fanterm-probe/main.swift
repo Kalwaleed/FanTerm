@@ -2,7 +2,8 @@
 //   fanterm-probe read                 state, hottest core, thermal level (no root)
 //   fanterm-probe is-automatic         exit 0 only if every fan was read and is on Automatic (no root)
 //   fanterm-probe cpu <seconds> <pid>… exact CPU use of processes (root for root processes)
-//   sudo fanterm-probe proof           the full hardware test, about 25 minutes
+//   sudo fanterm-probe proof           the full hardware test, about 25 minutes. A second process (`guard`) returns the
+//                                      fans to Automatic if the test ends with no notice, for example after `kill -9`
 //   fanterm-probe rehearse             the same test, fast, with simulated fans (no root, no fan writes)
 //   fanterm-probe baseline <seconds>   full CPU load with the fans on Automatic (no root, no fan writes)
 //   fanterm-probe load-test            does macOS make the fans faster under load? 5 minutes, holds the Mac below about 95 C (no root, no fan writes)
@@ -26,6 +27,7 @@ let stopTemperature: Float = 95
 // `load-test simulate` uses simulated fans that never turn, with the real load and temperatures of this Mac.
 let simulateLoad = CommandLine.arguments.dropFirst().elementsEqual(["load-test", "simulate"])
 let rehearsal = CommandLine.arguments.dropFirst().first == "rehearse" || simulateLoad
+    || CommandLine.arguments.dropFirst().elementsEqual(["guard", "rehearse"])
 let scale = rehearsal ? 0.04 : 1.0  // the rehearsal runs 25 times faster
 let hardware = try SMC()
 let smc: SMCPort = rehearsal ? SimulatedSMC(base: hardware) : hardware
@@ -93,8 +95,44 @@ func returnFans() throws {
     if fans.hasSwitch { log("Automatic (\(fans.raw))") }
 }
 
+/// Starts the guard: this program one more time, with its input on a pipe from here.
+/// The pipe closes when this process ends in any way, also after `kill -9` or a crash. The guard then writes Automatic.
+/// Returns the end of the pipe that this process must keep open.
+func startGuard() throws -> FileHandle {
+    guard let program = Bundle.main.executableURL else { throw Stopped(why: "the path of this program is not known") }
+    let process = Process(), pipe = Pipe()
+    process.executableURL = program
+    process.arguments = rehearsal ? ["guard", "rehearse"] : ["guard"]
+    process.standardInput = pipe
+    try process.run()
+    try pipe.fileHandleForReading.close() // the guard has its own
+    return pipe.fileHandleForWriting
+}
+
+/// The work of the guard. One byte on the input: the test returned the fans itself. The end of the input with no byte: it did not.
+func guardFans() -> Never {
+    // Ctrl-C and a closed terminal go to the guard too, and it must stay until the test is gone.
+    for s in [SIGINT, SIGTERM, SIGHUP, SIGQUIT] { signal(s, SIG_IGN) }
+    var byte: UInt8 = 0, count = 0
+    repeat { count = read(0, &byte, 1) } while count < 0 && errno == EINTR
+    if count > 0 { exit(0) }
+    let end = elapsed + 30
+    while true {
+        do {
+            try fans.automatic()
+            log("GUARD: the test ended with no notice. Automatic (\(fans.raw))")
+            exit(0)
+        } catch {
+            guard elapsed < end else { log("GUARD: AUTOMATIC FAILED: \(error). Run: sudo \(CommandLine.arguments[0]) auto"); exit(1) }
+            usleep(500_000)
+        }
+    }
+}
+
 /// Puts fan 0 in manual mode, target first, and times each state until the target is correct.
 func transition() throws {
+    // The direct write below does not go through FanController, which refuses a speed outside the limits.
+    guard fans.limits[0].contains(2500) else { throw Stopped(why: "2500 RPM is outside the limits of fan 0 (\(fans.limits[0]))") }
     log("before: \(try status())")
     if fans.hasSwitch {
         try set(0, 2500)
@@ -331,11 +369,21 @@ case "proof", "rehearse":
     guard rehearsal || MacSupport.current != .none else { print("This Mac is not supported: \(machine())"); exit(2) }
     for app in ["Macs Fan Control", "FanTerm"] where !rehearsal && !shell("/usr/bin/pgrep", ["-x", app]).isEmpty { print("Quit \(app) first."); exit(2) }
     pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0)
+    // Before the first write to a fan. With no guard there is no test.
+    let guardPipe: FileHandle
+    do { guardPipe = try startGuard() } catch { print("The guard did not start: \(error)"); exit(2) }
     var code: Int32 = 0
     do { try proof() } catch { log("STOPPED: \((error as? Stopped)?.why ?? "\(error)")"); code = 1 }
-    do { try returnFans(); usleep(2_000_000); log("END \(try status())") }
-    catch { log("AUTOMATIC FAILED: \(error). Run: sudo \(CommandLine.arguments[0]) auto"); code = 1 }
+    do {
+        try returnFans()
+        // Automatic is confirmed, so the guard has nothing to do. With no byte it tries Automatic again.
+        try? guardPipe.write(contentsOf: Data([1]))
+        usleep(2_000_000); log("END \(try status())")
+    } catch { log("AUTOMATIC FAILED: \(error). Run: sudo \(CommandLine.arguments[0]) auto"); code = 1 }
     exit(code)
+case "guard":
+    // Started by `proof` and `rehearse` only.
+    guardFans()
 default:
     print("fanterm-probe read | load-test | cpu <seconds> <pid>… | rehearse | proof | auto"); exit(2)
 }
