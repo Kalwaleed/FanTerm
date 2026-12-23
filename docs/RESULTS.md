@@ -260,10 +260,10 @@ Two scripts ran all steps: they set the saved speed, started the app, read the f
 | `kill -9` the app with a speed held | Automatic in the next reading. The helper exited 16 s later |
 | `kill -9` the helper with a speed held (`sudo`) | macOS started the helper again, it wrote Automatic first, and the fans were on Automatic |
 | `kill -9` the hardware test with both fans at 2500 (`sudo fanterm-probe proof`) | The guard process returned both fans to Automatic in the same second |
-| Sleep with 2500 held (`pmset sleepnow`) | The helper wrote Automatic at the sleep. 2500 was back on both fans 8 s after the wake. The Mac woke after 3 s, so this was a short sleep |
+| Sleep for 68 s with 2500 held (`pmset sleepnow`, on the power adapter) | The helper wrote Automatic at the sleep. 2500 was back on both fans 6 s after the wake. A sleep of 3 s before it gave the same result |
 | Overheat | Simulated fans only: `Automatic: heat, 106 C` |
 
 **On the Mac16,5 (M4 Max), build 7, one tester:** a speed held for 5 minutes, a change of speed, the return to macOS, and quit with a speed held. All worked, with no cancelled speed.
 The first speed took 8.2 s. The helper used 0.30% of one core there: that Mac has no `TVDM` sensor, so the helper reads all 146 core sensors each 2 s.
 
-Not tested with build 8: a long sleep (build 6 did it two times on 2026-12-21, with the same result), the heat limit on real fans, and the M4. No more M4 tests are planned.
+Not tested with build 8: a sleep of many minutes (build 6 did it two times on 2026-12-21, with the same result), the heat limit on real fans, and the M4. No more M4 tests are planned.
