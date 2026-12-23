@@ -25,8 +25,9 @@ private final class FakeRegistration: HelperRegistration {
 }
 
 @MainActor @Suite struct Setup {
-    private func run(_ fake: FakeRegistration, renew: Bool) async -> HelperSetup.Result {
-        let setup = HelperSetup(service: fake, pause: 0.1) { done in DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { done(fake.runs) } }
+    /// - Parameter scale: makes all times longer, for a test that depends on the order of two timers.
+    private func run(_ fake: FakeRegistration, renew: Bool, scale: Double = 1) async -> HelperSetup.Result {
+        let setup = HelperSetup(service: fake, pause: 0.1 * scale) { done in DispatchQueue.main.asyncAfter(deadline: .now() + 0.05 * scale) { done(fake.runs) } }
         return await withCheckedContinuation { c in setup.run(renew: renew) { c.resume(returning: $0) } }
     }
     @Test func aRunningHelperIsNotTouched() async {
@@ -41,8 +42,10 @@ private final class FakeRegistration: HelperRegistration {
     }
     @Test(arguments: [true, false]) func aSlowRemovalIsRepaired(statusLies: Bool) async {
         // The removal ends after the new registration, as after the update to build 5.
-        let fake = FakeRegistration(.enabled, removalTime: 0.14); fake.statusLies = statusLies
-        #expect(await run(fake, renew: true) == .ready)
+        // The registration comes after 0.4 s and the question after 0.6 s. The removal ends between them, with 0.1 s on each side:
+        // with 10 ms, other tests that run at the same time changed the order.
+        let fake = FakeRegistration(.enabled, removalTime: 0.5); fake.statusLies = statusLies
+        #expect(await run(fake, renew: true, scale: 4) == .ready)
         #expect(fake.removals == 2 && fake.runs)
     }
     @Test func theFirstStartAsksForThePermission() async {
