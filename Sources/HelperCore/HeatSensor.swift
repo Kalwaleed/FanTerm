@@ -68,6 +68,22 @@ public final class HeatSensor {
         names.filter { ($0.hasPrefix("Tp") || $0.hasPrefix("Tg")) && type($0).map { $0.type == "flt " && $0.size == 4 } == true }
     }
 
+    /// Decides if one scan of the core sensors has enough values to trust its hottest value.
+    struct CoreScan {
+        /// Keys that gave a value at least one time. A Mac can have keys of the right type that never give one,
+        /// and they must not count as silent sensors.
+        private var seen: Set<String> = []
+
+        /// The hottest value, or nil when less than half of the sensors that ever gave a value give one now.
+        /// It also needs 4 values (or all keys, if there are fewer), so that a few early sensors do not decide alone.
+        mutating func hottest(_ keys: [String], value: (String) -> Float?) -> Float? {
+            let values = keys.compactMap { key in value(key).map { (key: key, value: $0) } }
+            seen.formUnion(values.map(\.key))
+            guard values.count >= min(4, keys.count), values.count * 2 >= seen.count else { return nil }
+            return values.map(\.value).max()
+        }
+    }
+
     /// The sensors of this Mac.
     public static func hardware(_ smc: SMC, limit: Float) -> HeatSensor {
         func value(_ key: String) -> Float? {
@@ -76,6 +92,7 @@ public final class HeatSensor {
         }
         // The key list is long, so it is read one time, when it is first necessary.
         var names: [String]?
+        var scan = CoreScan()
         let monitor = ThermalMonitor()
         return HeatSensor(
             limit: limit,
@@ -85,8 +102,7 @@ public final class HeatSensor {
                 // The SMC object keeps each type that it read, so this costs a call only for a key that failed before.
                 let keys = coreKeys(names ?? []) { try? smc.type(of: $0) }
                 guard !keys.isEmpty else { names = nil; return nil }
-                let values = keys.compactMap(value)
-                return values.count * 2 >= keys.count ? values.max() : nil
+                return scan.hottest(keys, value: value)
             },
             pressure: { monitor?.level })
     }

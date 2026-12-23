@@ -402,6 +402,25 @@ final class Client {
         quick = 50
         #expect(heat.read() == .safe && scans == 3) // not trusted: the cores decide each time
     }
+    @Test func keysThatNeverGiveAValueDoNotCountAsSilent() {
+        let keys = (0..<146).map { "Tp\($0)" }
+        var scan = HeatSensor.CoreScan(), live = 66
+        let value: (String) -> Float? = { key in Int(key.dropFirst(2))! < live ? 50 : nil }
+        #expect(scan.hottest(keys, value: value) == 50) // 80 keys never give a value
+        live = 40
+        #expect(scan.hottest(keys, value: value) == 50) // 40 of 66 is enough
+        live = 30
+        #expect(scan.hottest(keys, value: value) == nil) // less than half of the 66 that gave a value before
+        live = 66
+        #expect(scan.hottest(keys, value: value) == 50)
+    }
+    @Test func aFewEarlySensorsDoNotDecideAlone() {
+        let keys = (0..<146).map { "Tp\($0)" }
+        var scan = HeatSensor.CoreScan()
+        #expect(scan.hottest(keys) { $0 == "Tp0" || $0 == "Tp1" || $0 == "Tp2" ? 50 : nil } == nil)
+        #expect(scan.hottest(["Tp0", "Tp1"]) { _ in 50 } == 50) // a Mac with 2 sensors
+        #expect(scan.hottest([]) { _ in 50 } == nil)
+    }
     @Test func coreKeysAreChosenByTypeNotByARead() {
         let types = ["Tp01": ("flt ", 4), "Tg05": ("flt ", 4), "Tp0X": ("ui8 ", 1), "TVDM": ("flt ", 4)]
         #expect(HeatSensor.coreKeys(["Tp01", "Tg05", "Tp0X", "TVDM", "Tp09", "F0Ac"]) { types[$0] } == ["Tp01", "Tg05"])
