@@ -31,6 +31,10 @@ fi
 echo "3. The hardware test starts. Control-C stops it and returns the fans to Automatic."
 echo "   After about 12 minutes it asks you to put the Mac to sleep one time."
 # tee ignores Control-C, so that the last lines stay in the log.
-sudo "$PROBE" proof | (trap '' INT; tee -a "$LOG") || true
+# The exit code of the test, not of tee. It is kept, so that a caller can see a failed test.
+code=0
+sudo "$PROBE" proof | (trap '' INT; tee -a "$LOG") || code=${PIPESTATUS[0]}
 echo "Done. Log: $PWD/$LOG"
 echo "If the last line does not show 'automatic', run: sudo $PWD/$PROBE auto"
+[ "$code" -eq 0 ] || echo "The test did not pass (exit code $code)."
+exit "$code"
