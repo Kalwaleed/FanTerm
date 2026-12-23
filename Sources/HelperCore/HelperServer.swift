@@ -3,7 +3,7 @@ import Dispatch
 import FanCore
 import Foundation
 
-/// The rules of the root helper. One client, two commands, and Automatic on every fault.
+/// The rules of the root helper. One client and Automatic on every fault.
 ///
 /// Lines to the client: `ready`, `busy`, `ok`, `error <text>` (`error sleeping`: try again after wake) and `cancelled <heat|fault> <yes|no> <text>`.
 /// `cancelled` means that the helper ended the manual speed. `yes` means that the SMC confirmed Automatic.
@@ -30,6 +30,8 @@ public final class HelperServer {
     private let listener: ClientListener
     private let fans: FanController
     private let heat: HeatSensor
+    private let adaptiveCooling: Bool
+    private var cooling = AdaptiveCooling()
     private let timing: Timing
     private let log: (String) -> Void
     private let exit: () -> Void
@@ -49,8 +51,10 @@ public final class HelperServer {
     private var sleeping = false
 
     public init(listener: ClientListener, fans: FanController, heat: HeatSensor, timing: Timing = Timing(),
+                adaptiveCooling: Bool = false,
                 log: @escaping (String) -> Void, exit: @escaping () -> Void) {
         self.listener = listener; self.fans = fans; self.heat = heat
+        self.adaptiveCooling = adaptiveCooling && !fans.hasSwitch
         self.timing = timing; self.log = log; self.exit = exit
     }
 
@@ -200,6 +204,11 @@ public final class HelperServer {
             // Always write: another program can hold a speed that this helper did not set.
             manual = true
             reply(goAutomatic("command") ? "ok" : "error \(Self.notAutomatic)")
+        case .fullBlast:
+            guard adaptiveCooling else { return reply("error full blast unavailable") }
+            guard !sleeping else { return reply("error sleeping") }
+            if automaticFailed, !goAutomatic("before full blast") { return reply("error \(Self.notAutomatic)") }
+            updateCooling(Dictionary(uniqueKeysWithValues: fans.limits.indices.map { ($0, fans.limits[$0].max) }))
         case .set(let fan, let rpm):
             guard fans.limits.indices.contains(fan), fans.limits[fan].contains(rpm) else {
                 return reply("error \(FanError.outOfRange)")
@@ -208,15 +217,8 @@ public final class HelperServer {
             // An Automatic that failed is still open, and the heat timer would end this speed with no message.
             // So confirm Automatic first, or set nothing.
             if automaticFailed, !goAutomatic("before a new speed") { return reply("error \(Self.notAutomatic)") }
-            switch heat.readAll() {
-            case .tooHot(let why):
-                cancel("heat", why)
-                return reply("error too hot: \(why)")
-            case .unreadable:
-                cancel("fault", Self.notReadable)
-                return reply("error \(Self.notReadable)")
-            case .safe: break
-            }
+            if adaptiveCooling { return updateCooling([fan: rpm]) }
+            guard canSetSpeed() else { return }
             manual = true
             startHeatTimer()
             let start = DispatchTime.now()
@@ -258,12 +260,46 @@ public final class HelperServer {
         }
     }
 
+    private func canSetSpeed() -> Bool {
+        switch heat.readAll() {
+        case .safe: return true
+        case .tooHot(let why):
+            cancel("heat", why)
+            reply("error too hot: \(why)")
+        case .unreadable:
+            cancel("fault", Self.notReadable)
+            reply("error \(Self.notReadable)")
+        }
+        return false
+    }
+
+    /// An empty request comes from the safety timer. Only commands receive a reply.
+    private func updateCooling(_ requests: [Int: Int] = [:]) {
+        manual = true
+        startHeatTimer()
+        do {
+            try cooling.update(requests, fans: fans, heat: heat, grace: min(10, timing.speedGrace),
+                               interrupted: { self.interrupt.isSet || self.client?.isGone != false }, log: log)
+            if !requests.isEmpty { reply("ok") }
+        } catch FanError.interrupted {
+            if !interrupt.isSet { return lostClient() }
+            goAutomatic("interrupted")
+            if !requests.isEmpty { reply("error sleeping") }
+        } catch {
+            let fault = error as? CoolingFault ?? CoolingFault("fan control failed: \(error)")
+            cancel(fault.heat ? "heat" : "fault", fault.reason)
+            if !requests.isEmpty { reply("error \(fault.reason)") }
+        }
+    }
+
     @discardableResult
     private func goAutomatic(_ why: String) -> Bool {
         guard manual else { return true }
         do {
-            try fans.automatic()
+            // A redundant mode write can erase the Automatic target before the first request.
+            if !adaptiveCooling || !fans.isAutomatic { try fans.automatic() }
             manual = false
+            cooling = AdaptiveCooling()
             automaticFailed = false
             held = [:]
             heatTimer?.cancel(); heatTimer = nil
@@ -303,6 +339,7 @@ public final class HelperServer {
     private func checkHeat() {
         reportCPU()
         if automaticFailed { goAutomatic("retry"); return }
+        if adaptiveCooling { return updateCooling() }
         switch heat.read() {
         case .safe: unreadable = 0
         case .tooHot(let why): cancel("heat", why)
@@ -353,6 +390,7 @@ public final class HelperServer {
 
     /// Fans first, then the message. A client that does not answer thus cannot delay the fans.
     private func cancel(_ kind: String, _ why: String) {
+        if !manual { log("Refused: \(kind), \(why)") }
         let confirmed = goAutomatic("\(kind), \(why)")
         reply("cancelled \(kind) \(confirmed ? "yes" : "no") \(why)")
     }

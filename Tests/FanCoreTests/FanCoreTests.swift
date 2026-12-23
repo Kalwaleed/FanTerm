@@ -34,6 +34,8 @@ func controller(_ smc: SimulatedSMC) throws -> FanController {
 @Suite struct Parser {
     @Test func accepted() {
         #expect(FanCommand(line: "auto") == .auto)
+        #expect(FanCommand(line: "full") == .fullBlast)
+        #expect(FanCommand(line: "full 0") == nil)
         #expect(FanCommand(line: "set 0 2500") == .set(fan: 0, rpm: 2500))
         #expect(FanCommand(line: "set 1 6750") == .set(fan: 1, rpm: 6750))
     }
@@ -43,7 +45,7 @@ func controller(_ smc: SimulatedSMC) throws -> FanController {
                       "set a b", "set 0 2500;auto", "auto\u{0}", "max", "set 0 nan"])
     func refused(line: String) { #expect(FanCommand(line: line) == nil) }
     @Test func encodingIsReversible() {
-        for c in [FanCommand.auto, .set(fan: 1, rpm: 1350)] { #expect(FanCommand(line: c.line) == c) }
+        for c in [FanCommand.auto, .fullBlast, .set(fan: 1, rpm: 1350)] { #expect(FanCommand(line: c.line) == c) }
     }
 }
 

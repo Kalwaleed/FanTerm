@@ -17,6 +17,18 @@ import Testing
     func open(_ status: StatusMenu) -> NSMenu { let m = NSMenu(); status.menuNeedsUpdate(m); return m }
     func titles(_ m: NSMenu?) -> [String] { m?.items.map { $0.isSeparatorItem ? "-" : $0.title } ?? [] }
 
+    @Test func adaptiveMenuChecksRequestAndShowsActualTarget() throws {
+        let adaptive = FanSession(fans: session.fans, client: HelperClient(path: "/tmp/fanterm-none.sock"),
+                                  settings: session.settings, adaptiveCooling: true)
+        adaptive.apply([2500, nil])
+        try smc.write("F0Tg", .rpm(5000))
+        try smc.write("F0md", .mode(.manual))
+        let menu = open(StatusMenu(session: adaptive, problem: nil, show: {}))
+        let item = menu.items[3]
+        #expect(item.title == "Fan 0 - Requested 2500, target 5000 RPM")
+        #expect(item.submenu?.items.first { $0.state == .on }?.title == "2500 RPM")
+    }
+
     @Test func shapeMatchesTheOldMenu() throws {
         let status = StatusMenu(session: session, problem: nil, show: {})
         try smc.write("F1Tg", .rpm(2500)); try smc.write("F1md", .mode(.manual))

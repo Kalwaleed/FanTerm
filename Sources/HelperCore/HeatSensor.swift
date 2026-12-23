@@ -35,12 +35,24 @@ public final class HeatSensor {
     /// The sensors can be silent for a short time, for example after wake, so this tries three times.
     public func readAll() -> Reading {
         if let level = pressure(), level >= .moderate { return .tooHot("macOS heat warning") }
+        return readCore().map(judge) ?? .unreadable
+    }
+
+    /// A boost needs actual core readings even when pressure is nominal.
+    func coolingSample() throws -> (core: Float, pressure: ThermalPressure) {
+        guard let level = pressure() else { throw CoolingFault("macOS pressure unavailable") }
+        guard level < .heavy else { throw CoolingFault("macOS heat warning", heat: true) }
+        guard let core = readCore(), core > 5, core < 150 else { throw CoolingFault("temperature not readable") }
+        guard core < limit else { throw CoolingFault("\(Int(core)) C", heat: true) }
+        return (core, level)
+    }
+
+    private func readCore() -> Float? {
         for attempt in 0..<3 {
             if attempt > 0 { usleep(100_000) }
-            guard let core = hottestCore() else { continue }
-            return judge(core)
+            if let core = hottestCore() { return core }
         }
-        return .unreadable
+        return nil
     }
 
     /// Call it after each read of the cores. It also compares the quick sensor with them. The trust never returns.

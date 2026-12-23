@@ -267,3 +267,18 @@ Two scripts ran all steps: they set the saved speed, started the app, read the f
 The first speed took 8.2 s. The helper used 0.30% of one core there: that Mac has no `TVDM` sensor, so the helper reads all 146 core sensors each 2 s.
 
 Not tested with build 8: a sleep of many minutes (build 6 did it two times on 2026-12-21, with the same result), the heat limit on real fans, and the M4. No more M4 tests are planned.
+
+## Local build 9 on Mac17,10 — 2026-12-23
+
+macOS 27.3, Developer ID signed, local installation. All 142 automated tests passed.
+Build 8 returned both fans to Automatic before replacement. Build 9 restored both 3,000 RPM
+requests. The helper sampled Automatic targets of zero on both fans at handoff.
+
+| Boost | Targets in RPM | Measured RPM |
+|---|---|---|
+| 50% | 3125 and 3375 | 3132 and 3385 |
+| 65% | 4063 and 4388 | 4052 and 4366 |
+
+Both fans stayed in manual mode during these readings. The saved requests remained 3,000 RPM.
+No deliberate thermal load was applied. Full blast during Moderate pressure, the emergency
+cutoffs and the nonzero Automatic floor were exercised in simulation only for this build.

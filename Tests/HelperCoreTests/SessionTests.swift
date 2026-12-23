@@ -23,7 +23,7 @@ final class Saved {
         self.saved = saved
         let settings = Settings(defaults: UserDefaults(suiteName: saved.name)!); settings.linked = linked
         session = FanSession(fans: try FanController(port: rig.smc),
-                             client: HelperClient(path: path ?? rig.path, readyTimeout: 1, replyTimeout: 2), settings: settings, betaModel: beta)
+                             client: HelperClient(path: path ?? rig.path, readyTimeout: 1, replyTimeout: 2), settings: settings, betaModel: beta, adaptiveCooling: rig.adaptiveCooling)
         session.checkTime = 0.6; session.checkStep = 0.05
     }
     func eventually(_ check: () -> Bool) async -> Bool {
@@ -33,6 +33,33 @@ final class Saved {
 }
 
 @MainActor @Suite(.serialized) struct Session {
+    @Test func manualRequestSurvivesAnAutomaticFloorAndBoost() async throws {
+        let rig = try Rig(adaptiveCooling: true) { $0.keys["F0Tg"] = .rpm(3700) }
+        let app = try App(rig)
+        app.session.set(fan: 0, to: 2700)
+        #expect(await app.eventually { app.session.settings.lastSpeeds == [2700, nil] })
+        #expect(rig.target(0) == 3700)
+        rig.pressure = .moderate
+        rig.server.pressureChanged()
+        #expect(await app.eventually { rig.target(0) == 6250 })
+        #expect(app.session.speeds == [2700, nil] && app.session.notice == nil)
+        #expect(app.session.settings.lastSpeeds == [2700, nil])
+        app.session.apply([nil, nil])
+        #expect(await app.eventually { rig.automatic })
+    }
+
+    @Test func fullBlastAtModeratePressureUsesBothMaxima() async throws {
+        let rig = try Rig(adaptiveCooling: true), app = try App(rig)
+        rig.pressure = .moderate
+        app.session.apply(app.session.fullBlast)
+        #expect(await app.eventually { app.session.settings.lastSpeeds == [6250, 6750] })
+        #expect(rig.target(0) == 6250 && rig.target(1) == 6750)
+        rig.pressure = .heavy
+        rig.server.pressureChanged()
+        #expect(await app.eventually { rig.automatic && app.session.speeds == [nil, nil] })
+        #expect(app.session.settings.lastSpeeds == [nil, nil])
+    }
+
     @Test func setSavesTheConfirmedSpeed() async throws {
         let rig = try Rig(), app = try App(rig)
         app.session.set(fan: 0, to: 2500)

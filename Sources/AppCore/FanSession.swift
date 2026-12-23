@@ -55,6 +55,7 @@ public final class FanSession {
 
     /// Set on a model that is not tested. The first speed then starts a fan check.
     private let uncheckedModel: String?
+    public let adaptiveCooling: Bool
     private let client: HelperClient
     private var confirmed: Speeds
     private var running = false
@@ -69,7 +70,8 @@ public final class FanSession {
 
     /// - Parameter fans: used only to read.
     /// - Parameter betaModel: the model of this Mac when it is not tested, or nil.
-    public init(fans: FanController, client: HelperClient, settings: Settings, betaModel: String? = nil) {
+    public init(fans: FanController, client: HelperClient, settings: Settings, betaModel: String? = nil, adaptiveCooling: Bool = false) {
+        self.adaptiveCooling = adaptiveCooling && !fans.hasSwitch && betaModel == nil
         uncheckedModel = betaModel
         self.fans = fans; self.client = client; self.settings = settings
         speeds = fans.limits.map { _ in nil }
@@ -128,7 +130,9 @@ public final class FanSession {
         checkWakeLater = running
         guard !running, speeds.contains(where: { $0 != nil }) else { return }
         let held = zip(states, speeds).allSatisfy { state, rpm in
-            rpm == nil || (state?.mode == .manual && state?.target == rpm)
+            guard let rpm else { return true }
+            guard let state, state.mode == .manual else { return false }
+            return adaptiveCooling ? state.target >= rpm : state.target == rpm
         }
         if !held { send(speeds) }
     }
@@ -151,8 +155,11 @@ public final class FanSession {
         if wanted.indices.contains(where: { wanted[$0] == nil && (confirmed[$0] != nil || states[$0]?.mode == .manual) }) {
             commands.append(.auto)
         }
-        // Send each speed, also when it is the same: another program can have changed the fan.
-        for (fan, rpm) in wanted.enumerated() { if let rpm { commands.append(.set(fan: fan, rpm: rpm)) } }
+        if adaptiveCooling && wanted == fullBlast {
+            commands.append(.fullBlast)
+        } else {
+            for (fan, rpm) in wanted.enumerated() { if let rpm { commands.append(.set(fan: fan, rpm: rpm)) } }
+        }
         guard !commands.isEmpty else { return settings.lastSpeeds = wanted }
         running = true
         if let uncheckedModel, settings.checkedModel != uncheckedModel, wanted.contains(where: { $0 != nil }) {

@@ -1,5 +1,5 @@
 // The root helper. launchd owns its XPC service and starts it when the app connects.
-// It has no network or shell access. It accepts `set <fan> <rpm>` and `auto`, only from the signed app.
+// It has no network or shell access. It accepts `set <fan> <rpm>`, `full` and `auto` only from the signed app.
 import CFanSys
 import Darwin
 import FanCore
@@ -28,7 +28,8 @@ func openFans() -> (SMC, FanController) {
 }
 let (smc, fans) = openFans()
 let server = HelperServer(listener: XPCListener(name: FanTermID.helper, rule: rule, log: log), fans: fans,
-                          heat: .hardware(smc, limit: MacSupport.current.heatLimit), log: log, exit: { exit(0) })
+                          heat: .hardware(smc, limit: MacSupport.current.heatLimit),
+                          adaptiveCooling: MacSupport.supportsAdaptiveCooling, log: log, exit: { exit(0) })
 
 signal(SIGPIPE, SIG_IGN)
 let signals = [SIGTERM, SIGINT].map { number -> DispatchSourceSignal in

@@ -14,6 +14,7 @@ func unixAddress<T>(_ path: String, _ body: (UnsafePointer<sockaddr>, socklen_t)
 
 /// A helper with simulated fans on a real socket.
 final class Rig {
+    let adaptiveCooling: Bool
     let smc: SimulatedSMC
     let path = "/tmp/ft-\(UUID().uuidString.prefix(8)).sock"
     var server: HelperServer!
@@ -26,15 +27,16 @@ final class Rig {
     var pressure: ThermalPressure? { get { locked { _pressure } } set { locked { _pressure = newValue } } }
     var exits: Int { locked { _exits } }
 
-    init(smc: SimulatedSMC = SimulatedSMC(), limit: Float = 105,
+    init(smc: SimulatedSMC = SimulatedSMC(), limit: Float = 105, adaptiveCooling: Bool = false,
          timing: HelperServer.Timing = .init(heatCheck: 0.05, exitDelay: 0.3, busyDelay: 0.1), before: (SimulatedSMC) throws -> Void = { _ in }) throws {
+        self.adaptiveCooling = adaptiveCooling
         self.smc = smc
         smc.showDelay = 0.01
         try before(smc)
         server = HelperServer(
             listener: try #require(SocketListener(path: path)), fans: try FanController(port: smc, settle: 0.1, unlockTime: 1, returnTime: 0.2),
             heat: HeatSensor(limit: limit, quick: { self.quick }, hottestCore: { usleep(20_000); return self.core }, pressure: { self.pressure }),
-            timing: timing, log: { line in self.locked { self._lines.append(line) } }, exit: { self.locked { self._exits += 1 } })
+            timing: timing, adaptiveCooling: adaptiveCooling, log: { line in self.locked { self._lines.append(line) } }, exit: { self.locked { self._exits += 1 } })
         server.start()
     }
 
@@ -75,6 +77,78 @@ final class Client {
 }
 
 @Suite(.serialized) struct Helper {
+    @Test func moderatePressureAllowsOnlyConfirmedFullBlast() throws {
+        let rig = try Rig(adaptiveCooling: true), c = Client(rig)
+        _ = c.line()
+        #expect(c.ask("full") == "ok")
+        rig.pressure = .moderate
+        rig.server.pressureChanged()
+        usleep(180_000)
+        #expect(rig.target(0) == 6250 && rig.target(1) == 6750)
+        rig.core = 105
+        #expect(c.line() == "cancelled heat yes 105 C")
+        #expect(rig.automatic)
+        #expect(c.ask("full") == "cancelled heat yes 105 C")
+        #expect(rig.automatic)
+    }
+
+    @Test func fullBlastRequiresPressureAndCoreReadings() throws {
+        let rig = try Rig(adaptiveCooling: true), c = Client(rig)
+        _ = c.line()
+        rig.pressure = nil
+        #expect(c.ask("full") == "cancelled fault yes macOS pressure unavailable")
+        _ = c.line()
+        rig.pressure = .moderate
+        #expect(c.ask("full") == "ok")
+        rig.core = nil
+        #expect(c.line() == "cancelled fault yes temperature not readable")
+        #expect(rig.automatic)
+    }
+
+    @Test func fullBlastStopsOnPartialFailureOrLostTarget() throws {
+        let rig = try Rig(adaptiveCooling: true), c = Client(rig)
+        _ = c.line()
+        rig.smc.failing = ["F1Tg"]
+        #expect(c.ask("full")?.hasPrefix("cancelled fault yes fan control failed") == true)
+        #expect(rig.automatic)
+        _ = c.line()
+        rig.smc.failing = []
+        #expect(c.ask("full") == "ok")
+        try rig.smc.write("F0Tg", .rpm(2000))
+        #expect(c.line() == "cancelled fault yes fan 0 lost its target")
+        #expect(rig.automatic)
+    }
+
+    @Test func stalledFullBlastTimesOut() throws {
+        let rig = try Rig(adaptiveCooling: true, timing: Self.quickSpeedCheck), c = Client(rig)
+        _ = c.line()
+        rig.smc.frozenSpeed = true
+        #expect(c.ask("full") == "ok")
+        #expect(c.line() == "cancelled fault yes fan 0 did not reach speed")
+        #expect(rig.automatic)
+    }
+
+    @Test func fullBlastRequiresSupportedModelWithoutSwitch() throws {
+        for rig in [try Rig(adaptiveCooling: false), try Rig(smc: .m4(), adaptiveCooling: true)] {
+            let c = Client(rig)
+            _ = c.line()
+            #expect(c.ask("full") == "error full blast unavailable")
+            #expect(rig.automatic)
+        }
+    }
+
+    @Test func fullBlastEndsOnSleepOrDisconnect() throws {
+        let rig = try Rig(adaptiveCooling: true), c = Client(rig)
+        _ = c.line()
+        #expect(c.ask("full") == "ok")
+        #expect(rig.server.willSleep() && rig.automatic)
+        #expect(c.ask("full") == "error sleeping")
+        rig.server.didWake()
+        #expect(c.ask("full") == "ok")
+        c.close()
+        #expect(rig.eventually { rig.automatic })
+    }
+
     @Test func startRepairsManualMode() throws {
         let rig = try Rig { try $0.write("F0Tg", .rpm(1350)); try $0.write("F0md", .mode(.manual)) }
         #expect(rig.automatic)

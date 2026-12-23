@@ -63,13 +63,19 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
     /// Reads the fans and changes only the text that is different.
     private func refresh() {
         let states = session.states, returning = session.isReturning
-        for (fan, row) in rows.enumerated() { row.show(states[fan], wanted: session.speeds[fan], returning: returning) }
+        for (fan, row) in rows.enumerated() {
+            row.show(states[fan], wanted: session.speeds[fan], returning: returning, adaptive: session.adaptiveCooling)
+        }
         link.show(on: session.isLinked)
         automatic.show(on: session.speeds.allSatisfy { $0 == nil })
         full.show(on: session.speeds == session.fullBlast)
         let warning = session.notice ?? (AppDelegate.oldAppRuns ? "Macs Fan Control is also running. Quit it first" : nil)
         if !returning { returningSince = nil } else if returningSince == nil { returningSince = Date() }
         var text = "> ready"
+        if session.adaptiveCooling && session.speeds.contains(where: { $0 != nil }) {
+            text = session.speeds == session.fullBlast ? "> Full blast requested on both fans" :
+                "> Last Auto target and heat can raise your RPM"
+        }
         if session.isWaitingForRelease { text = "> macOS is releasing the fans, up to 40 s" }
         if returning { text = "> returning the fans to macOS" }
         if let warning { text = "! \(warning)" }
@@ -87,10 +93,11 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    /// The speed each second. The mode and the rest each 5 seconds, because only another program can change them.
+    /// Follow the helper's changing target while adaptive control is active.
     private func tick() {
         ticks += 1
-        if ticks % 5 == 0 || returningSince != nil { return refresh() }
+        let adaptive = session.adaptiveCooling && session.speeds.contains { $0 != nil }
+        if ticks % (adaptive ? 2 : 5) == 0 || returningSince != nil { return refresh() }
         for (fan, row) in rows.enumerated() { row.show(rpm: session.fans.rpm(fan)) }
     }
     private var ticks = 0
@@ -164,11 +171,14 @@ final class FanRow: NSStackView, NSTextFieldDelegate {
     /// Rounded to 10 RPM, because a steady fan moves by a few RPM all the time.
     func show(rpm now: Int?) { rpm.show(now.map { "\(($0 + 5) / 10 * 10) RPM" } ?? "---- RPM") }
 
-    func show(_ now: FanState?, wanted: Int?, returning: Bool = false) {
+    func show(_ now: FanState?, wanted: Int?, returning: Bool = false, adaptive: Bool = false) {
         show(rpm: now?.rpm)
         let text: String
         switch now?.mode {
-        case .manual: text = "MANUAL > \(now!.target)"
+        case .manual:
+            if adaptive, let wanted {
+                text = "REQUEST \(wanted)  TARGET \(now!.target)"
+            } else { text = "MANUAL > \(now!.target)" }
         case .automatic: text = wanted != nil ? "SETTING…" : returning ? "RETURNING…" : "AUTOMATIC"
         case nil: text = "NOT READABLE"
         }

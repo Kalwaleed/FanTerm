@@ -26,6 +26,8 @@ public enum MacSupport: Equatable {
     /// The helper returns the fans to Automatic at this core temperature. 101 C is normal on the tested Mac.
     public var heatLimit: Float { self == .tested ? 105 : 95 }
 
+    public static var supportsAdaptiveCooling: Bool { model == "Mac17,10" }
+
     public static let model = text("hw.model"), chip = text("machdep.cpu.brand_string")
     public static let product: String = {
         let entry = IORegistryEntryFromPath(kIOMainPortDefault, "IODeviceTree:/product")

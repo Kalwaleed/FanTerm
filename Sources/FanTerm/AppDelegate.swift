@@ -112,7 +112,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let fans = try FanController(port: try SMC())
         let client = HelperClient(replyTimeout: fans.hasSwitch ? 60 : 25) { XPCTransport(name: FanTermID.helper) }
         return FanSession(fans: fans, client: client, settings: Settings(),
-                          betaModel: MacSupport.current == .beta ? MacSupport.model : nil)
+                          betaModel: MacSupport.current == .beta ? MacSupport.model : nil,
+                          adaptiveCooling: MacSupport.supportsAdaptiveCooling)
     }
 
     /// Not visible for a toolbar app, but it gives the window its standard keys.

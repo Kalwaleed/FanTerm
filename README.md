@@ -2,7 +2,7 @@
 
 Manual fan control for the Mac, with a toolbar menu and a window that looks like a green terminal.
 
-FanTerm does one job: it holds each fan at the speed that you select. When it quits, crashes or gets too hot, macOS controls the fans again.
+On Mac17,10, FanTerm can raise the fan speed above your request for extra cooling. Other supported Macs use fixed speeds. When FanTerm quits, crashes or reaches a thermal cutoff, macOS controls the fans again.
 
 ![The FanTerm window with fan 0 at 2500 RPM and fan 1 at 1450 RPM](docs/images/window.png)
 
@@ -43,6 +43,18 @@ On my Mac, FanTerm uses about 0.1% of one core with its window open. The app tha
 - **Keyboard and VoiceOver:** arrow keys move a slider by 50 RPM, Shift-arrow by 500 RPM.
 - **Low CPU use:** about 0.1% of one core with the window open. No timer runs in the app when the window is hidden.
 - **No third-party packages.** Swift and AppKit only. No network access.
+
+## Adaptive cooling in build 9
+
+On Mac17,10 without the `Ftst` switch, the slider and presets set your **request**. The helper chooses the highest of your request, that fan's last Automatic target immediately before taking control, and the temperature boost. The window shows your request, the applied target and measured RPM separately. **Automatic** releases control and clears the sample. Fans left on Automatic stay with macOS.
+
+The Automatic target is a snapshot. In manual mode the target field shows FanTerm's command, so the helper cannot guarantee the current macOS minimum. Select Automatic to return to live macOS control. A saved request is sampled against a fresh Automatic target when control resumes.
+
+The helper checks core sensors every two seconds. The boost is 50% of each fan's maximum at 80 °C, 65% at 85 °C, 80% at 90 °C and 100% at 95 °C. Below 80 °C there is no temperature boost. Moderate thermal pressure also requests 100% for each controlled fan. Increases apply on the next reading. Reductions require at least ten seconds of lower demand. These are FanTerm defaults. The curve and emergency transitions have been tested in simulation.
+
+For example, with a 3,000 RPM request, a 3,700 RPM Automatic target and a 6,250 RPM maximum, the helper holds at least 3,700 RPM. At 90 °C it targets 5,000 RPM. **Full blast** requests each fan's own maximum in one command, even during moderate pressure. Emergency cutoffs still apply.
+
+To roll back, select Automatic, quit FanTerm, restore the previous signed app in Applications, then reopen it and verify helper approval. The previous build treats saved requests as fixed speeds.
 
 ## Requirements
 
@@ -102,7 +114,7 @@ flowchart LR
     H -.->|temperature| C
 ```
 
-Only root can write fan speeds, so a small helper does that and nothing more. macOS starts it when the app connects, and it exits 15 seconds after the app disconnects. It accepts two commands, and it refuses a speed outside the limits of the fan.
+Only root can write fan speeds, so a small helper does that and nothing more. macOS starts it when the app connects, and it exits 15 seconds after the app disconnects. It accepts `auto`, `set` and, on adaptive models, `full`. It refuses speeds outside each fan's limits.
 
 macOS checks the Apple signature of the sender of each message, and the helper gets only the messages of the FanTerm app from the same developer. macOS does not run the helper if its file was changed.
 
@@ -123,10 +135,11 @@ The rules are in the helper, so they also work when the app hangs.
 |---|---|
 | The app quits, crashes or disconnects | Automatic |
 | The Mac goes to sleep | Automatic, so that the fans can stop. Your speed returns about 5 seconds after you wake the Mac |
-| A core reaches 105 °C (95 °C on a beta model), or macOS gives a heat warning | Automatic. The app forgets the speed |
-| The temperature cannot be read for about 6 seconds | Automatic. The app keeps the speed for the next start |
+| A core reaches 105 °C (95 °C on a beta model), or pressure reaches Heavy (Moderate on fixed-speed models) | Automatic. The app forgets the speed |
+| Adaptive cooling loses pressure data, cannot read core temperatures after retries, loses a target, or sees less than 70% of target for 10 seconds | Automatic. The app keeps the request for the next start |
+| Fixed-speed mode cannot read the temperature for about 6 seconds | Automatic. The app keeps the speed for the next start |
 | A write is not confirmed | Automatic |
-| A fan loses its speed for 60 seconds: it is not manual, has another target, or turns at less than 70% of its target | Automatic. The app keeps the speed for the next start |
+| A fixed-speed fan loses its speed for 60 seconds: it is not manual, has another target, or turns at less than 70% of its target | Automatic. The app keeps the speed for the next start |
 | The helper crashes | macOS starts it again in about 10 seconds, and it writes Automatic first |
 
 ![The FanTerm window with the message: Too hot (106 C). The fans returned to Automatic](docs/images/overheat.png)

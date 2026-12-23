@@ -46,14 +46,18 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let states = session.states, returning = session.isReturning
         for fan in session.fans.limits.indices {
             let state = states[fan]
+            let request = session.adaptiveCooling ? session.speeds[fan] : nil
             let text: String
             switch state?.mode {
-            case .manual: text = "Constant value of \(state!.target)"
+            case .manual:
+                if let request {
+                    text = "Requested \(request), target \(state!.target) RPM"
+                } else { text = "Constant value of \(state!.target)" }
             case .automatic: text = returning ? "Returning to Automatic" : "Automatic"
             case nil: text = "Not readable"
             }
             let entry = NSMenuItem(title: "Fan \(fan) - \(text)", action: nil, keyEquivalent: "")
-            entry.submenu = fanMenu(session, fan, current: state?.mode == .manual ? state?.target : nil)
+            entry.submenu = fanMenu(session, fan, current: state?.mode == .manual ? (request ?? state?.target) : nil)
             menu.addItem(entry)
         }
 

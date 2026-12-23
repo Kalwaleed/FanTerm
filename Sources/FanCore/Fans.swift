@@ -55,13 +55,15 @@ public enum FanError: Error, Equatable, CustomStringConvertible {
     }
 }
 
-/// The two commands that the helper accepts. One line of text each.
+/// One line of text per command. Full blast takes no client-supplied speeds.
 public enum FanCommand: Equatable {
     case auto
+    case fullBlast
     case set(fan: Int, rpm: Int)
 
     public init?(line: String) {
         if line == "auto" { self = .auto; return }
+        if line == "full" { self = .fullBlast; return }
         let parts = line.split(separator: " ", omittingEmptySubsequences: false)
         guard parts.count == 3, parts[0] == "set",
               let fan = Self.digits(parts[1], max: 1), let rpm = Self.digits(parts[2], max: 5) else { return nil }
@@ -76,6 +78,7 @@ public enum FanCommand: Equatable {
     public var line: String {
         switch self {
         case .auto: return "auto"
+        case .fullBlast: return "full"
         case .set(let fan, let rpm): return "set \(fan) \(rpm)"
         }
     }

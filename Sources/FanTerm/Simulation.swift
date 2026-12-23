@@ -18,7 +18,7 @@ enum Simulation {
         let smc = m4 ? SimulatedSMC.m4(releaseDelay: 5, stopDelay: 20) : SimulatedSMC(), path = NSTemporaryDirectory() + "fanterm-sim-\(getpid()).sock"
         guard let listener = SocketListener(path: path) else { throw ClientError.notInstalled }
         let heat = HeatSensor(quick: { hot ? 110 : 50 }, hottestCore: { hot ? 106 : 50 }, pressure: { .nominal })
-        let server = HelperServer(listener: listener, fans: try FanController(port: smc), heat: heat,
+        let server = HelperServer(listener: listener, fans: try FanController(port: smc), heat: heat, adaptiveCooling: !m4,
                                   log: { print("helper:", $0) }, exit: {})
         server.start()
         signal(SIGUSR1, SIG_IGN)
@@ -27,7 +27,7 @@ enum Simulation {
         source.resume()
         keep = [server, source]
         return FanSession(fans: try FanController(port: smc), client: HelperClient(path: path),
-                          settings: Settings(defaults: UserDefaults(suiteName: "local.fanterm.simulation")!), betaModel: m4 ? "simulated M4" : nil)
+                          settings: Settings(defaults: UserDefaults(suiteName: "local.fanterm.simulation")!), betaModel: m4 ? "simulated M4" : nil, adaptiveCooling: !m4)
     }
 }
 #endif
