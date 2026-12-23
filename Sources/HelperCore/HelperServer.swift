@@ -15,8 +15,15 @@ public final class HelperServer {
         /// On an M4, the longest time that a fan can be without control. The app sends one command for each fan, so the state is
         /// normal for a moment. No command makes this time longer.
         public var noControlGrace: TimeInterval
-        public init(heatCheck: TimeInterval = 2, exitDelay: TimeInterval = 15, busyDelay: TimeInterval = 0.5, noControlGrace: TimeInterval = 10) {
+        /// The time between two looks at the fans that this helper set. A look costs three reads for each fan, so it is not each heat check.
+        public var speedCheck: TimeInterval
+        /// The longest time that a fan can be wrong: not manual, another target, or much slower than its target.
+        /// A fan needs some seconds to start, and the check of the app allows 30 s, so this allows more.
+        public var speedGrace: TimeInterval
+        public init(heatCheck: TimeInterval = 2, exitDelay: TimeInterval = 15, busyDelay: TimeInterval = 0.5, noControlGrace: TimeInterval = 10,
+                    speedCheck: TimeInterval = 10, speedGrace: TimeInterval = 60) {
             self.heatCheck = heatCheck; self.exitDelay = exitDelay; self.busyDelay = busyDelay; self.noControlGrace = noControlGrace
+            self.speedCheck = speedCheck; self.speedGrace = speedGrace
         }
     }
 
@@ -234,6 +241,7 @@ public final class HelperServer {
                     return hot == nil && faults < 3
                 }
                 log("fan \(fan) set to \(rpm) in \(seconds())")
+                held[fan] = (rpm, nil) // a new target gets the full time again
                 reply("ok")
             } catch FanError.interrupted {
                 log("fan \(fan) not set, stopped after \(seconds())")
@@ -256,6 +264,7 @@ public final class HelperServer {
             try fans.automatic()
             manual = false
             automaticFailed = false
+            held = [:]
             heatTimer?.cancel(); heatTimer = nil
             lastAutomatic = DispatchTime.now()
             log("Automatic: \(why) (\(fans.raw))")
@@ -280,6 +289,7 @@ public final class HelperServer {
         guard heatTimer == nil else { return }
         unreadable = 0
         noControlSince = nil
+        held = [:]; lastSpeedCheck = nil
         lastReport = nil
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + timing.heatCheck, repeating: timing.heatCheck,
@@ -301,7 +311,32 @@ public final class HelperServer {
             if unreadable >= 3 { cancel("fault", Self.notReadable) }
         }
         checkControl()
+        checkSpeeds()
     }
+
+    /// A speed that the SMC confirmed can still be lost: another program changes the fan, or the fan does not turn.
+    /// The heat limit also covers this, but only when the Mac is hot already.
+    private func checkSpeeds() {
+        guard manual, !automaticFailed, !held.isEmpty else { return }
+        let now = DispatchTime.now()
+        if let last = lastSpeedCheck, now < last + timing.speedCheck { return }
+        lastSpeedCheck = now
+        for fan in held.keys.sorted() {
+            guard let want = held[fan] else { continue }
+            if isHeld(fan, want.rpm) { held[fan]?.wrongSince = nil; continue }
+            guard let since = want.wrongSince else { held[fan]?.wrongSince = now; continue }
+            if now >= since + timing.speedGrace { return cancel("fault", "fan \(fan) did not hold its speed") }
+        }
+    }
+    /// Manual, the target that this helper wrote, and at least 70% of it. A fan that is not readable is not held.
+    private func isHeld(_ fan: Int, _ rpm: Int) -> Bool {
+        guard let state = try? fans.state(fan) else { return false }
+        return state.mode == .manual && abs(state.target - rpm) <= 1 && state.rpm * 10 >= rpm * 7
+    }
+    /// The fans that this helper set, with the target, and the time since a look first saw the fan wrong.
+    /// Automatic and each start of the heat timer clear it, so a fault of an old speed does not end a new one.
+    private var held: [Int: (rpm: Int, wrongSince: DispatchTime?)] = [:]
+    private var lastSpeedCheck: DispatchTime?
 
     /// On an M4, macOS controls no fan while the switch is on. A fan that is not manual then has no control at all,
     /// for example when a client sets only one fan. That must not last.

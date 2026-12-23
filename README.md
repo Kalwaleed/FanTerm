@@ -124,6 +124,7 @@ The rules are in the helper, so they also work when the app hangs.
 | A core reaches 105 °C (95 °C on a beta model), or macOS gives a heat warning | Automatic. The app forgets the speed |
 | The temperature cannot be read for about 6 seconds | Automatic. The app keeps the speed for the next start |
 | A write is not confirmed | Automatic |
+| A fan loses its speed for 60 seconds: it is not manual, has another target, or turns at less than 70% of its target | Automatic. The app keeps the speed for the next start |
 | The helper crashes | macOS starts it again in about 10 seconds, and it writes Automatic first |
 
 ![The FanTerm window with the message: Too hot (106 C). The fans returned to Automatic](docs/images/overheat.png)

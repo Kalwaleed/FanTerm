@@ -425,6 +425,40 @@ final class Client {
         let types = ["Tp01": ("flt ", 4), "Tg05": ("flt ", 4), "Tp0X": ("ui8 ", 1), "TVDM": ("flt ", 4)]
         #expect(HeatSensor.coreKeys(["Tp01", "Tg05", "Tp0X", "TVDM", "Tp09", "F0Ac"]) { types[$0] } == ["Tp01", "Tg05"])
     }
+    static let quickSpeedCheck = HelperServer.Timing(heatCheck: 0.05, exitDelay: 0.3, busyDelay: 0.1, speedCheck: 0.05, speedGrace: 0.3)
+    @Test func aFanThatDoesNotTurnIsCancelled() throws {
+        let rig = try Rig(timing: Self.quickSpeedCheck), c = Client(rig)
+        _ = c.line(); rig.smc.frozenSpeed = true
+        #expect(c.ask("set 0 2500") == "ok") // the SMC confirms the target
+        #expect(c.line() == "cancelled fault yes fan 0 did not hold its speed")
+        #expect(rig.automatic)
+        // The old fault must not end the next speed.
+        rig.smc.frozenSpeed = false
+        #expect(c.ask("set 0 2500") == "ok")
+        usleep(700_000)
+        #expect(rig.mode(0) == .manual && rig.target(0) == 2500)
+        #expect(rig.lines.filter { $0.contains("did not hold") }.count == 1)
+    }
+    @Test func aTargetThatAnotherProgramChangesIsCancelled() throws {
+        let rig = try Rig(timing: Self.quickSpeedCheck), c = Client(rig)
+        _ = c.line(); _ = c.ask("set 0 2500"); _ = c.ask("set 1 2500")
+        try rig.smc.write("F1Tg", .rpm(4000))
+        #expect(c.line() == "cancelled fault yes fan 1 did not hold its speed")
+        #expect(rig.automatic)
+    }
+    @Test func aShortFaultOfAFanIsNotCancelled() throws {
+        let rig = try Rig(timing: Self.quickSpeedCheck), c = Client(rig)
+        _ = c.line(); _ = c.ask("set 0 2500")
+        try rig.smc.write("F0Tg", .rpm(4000)); usleep(120_000); try rig.smc.write("F0Tg", .rpm(2500))
+        usleep(600_000)
+        #expect(rig.mode(0) == .manual && !rig.lines.contains { $0.contains("did not hold") })
+    }
+    @Test func aFanOnAutomaticIsNotChecked() throws {
+        let rig = try Rig(timing: Self.quickSpeedCheck), c = Client(rig)
+        _ = c.line(); _ = c.ask("set 0 2500") // fan 1 stays on Automatic, with target 0
+        usleep(600_000)
+        #expect(rig.mode(0) == .manual && rig.mode(1) == .automatic && !rig.lines.contains { $0.contains("did not hold") })
+    }
     @Test func failedWriteReturnsToAutomatic() throws {
         let rig = try Rig(), c = Client(rig)
         _ = c.line(); _ = c.ask("set 1 2500")
