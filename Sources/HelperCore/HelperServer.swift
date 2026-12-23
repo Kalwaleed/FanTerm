@@ -241,7 +241,8 @@ public final class HelperServer {
                     return hot == nil && faults < 3
                 }
                 log("fan \(fan) set to \(rpm) in \(seconds())")
-                held[fan] = (rpm, nil) // a new target gets the full time again
+                // A new target gets the full time again. The same target does not, so no command can keep a wrong fan.
+                if held[fan]?.rpm != rpm { held[fan] = (rpm, nil) }
                 reply("ok")
             } catch FanError.interrupted {
                 log("fan \(fan) not set, stopped after \(seconds())")

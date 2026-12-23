@@ -439,6 +439,17 @@ final class Client {
         #expect(rig.mode(0) == .manual && rig.target(0) == 2500)
         #expect(rig.lines.filter { $0.contains("did not hold") }.count == 1)
     }
+    @Test func theSameSpeedAgainDoesNotKeepAFanThatDoesNotTurn() throws {
+        let rig = try Rig(timing: Self.quickSpeedCheck), c = Client(rig)
+        _ = c.line(); rig.smc.frozenSpeed = true
+        let start = Date()
+        var answers: [String] = []
+        // The same speed each 0.1 s, for longer than the time that a wrong fan can have.
+        while Date().timeIntervalSince(start) < 1.5, !answers.contains(where: { $0.hasPrefix("cancelled") }) {
+            answers.append(c.ask("set 0 2500") ?? "none"); usleep(100_000)
+        }
+        #expect(answers.contains("cancelled fault yes fan 0 did not hold its speed"))
+    }
     @Test func aTargetThatAnotherProgramChangesIsCancelled() throws {
         let rig = try Rig(timing: Self.quickSpeedCheck), c = Client(rig)
         _ = c.line(); _ = c.ask("set 0 2500"); _ = c.ask("set 1 2500")
