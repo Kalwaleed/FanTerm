@@ -97,15 +97,24 @@ func returnFans() throws {
 
 /// Starts the guard: this program one more time, with its input on a pipe from here.
 /// The pipe closes when this process ends in any way, also after `kill -9` or a crash. The guard then writes Automatic.
+/// The guard opens the SMC and reads the fans first, and that can fail. So this waits until the guard says that it is ready.
 /// Returns the end of the pipe that this process must keep open.
 func startGuard() throws -> FileHandle {
     guard let program = Bundle.main.executableURL else { throw Stopped(why: "the path of this program is not known") }
-    let process = Process(), pipe = Pipe()
+    let process = Process(), pipe = Pipe(), ready = Pipe()
     process.executableURL = program
     process.arguments = rehearsal ? ["guard", "rehearse"] : ["guard"]
     process.standardInput = pipe
+    // The guard writes its log to the same output as the test, so the ready byte comes on the error output.
+    process.standardError = ready
     try process.run()
     try pipe.fileHandleForReading.close() // the guard has its own
+    try ready.fileHandleForWriting.close() // so that the end of the guard is seen here
+    var wait = pollfd(fd: ready.fileHandleForReading.fileDescriptor, events: Int16(POLLIN), revents: 0), byte: UInt8 = 0
+    guard poll(&wait, 1, 15_000) > 0, read(wait.fd, &byte, 1) == 1 else {
+        kill(process.processIdentifier, SIGKILL)
+        throw Stopped(why: "the guard did not get ready")
+    }
     return pipe.fileHandleForWriting
 }
 
@@ -113,7 +122,9 @@ func startGuard() throws -> FileHandle {
 func guardFans() -> Never {
     // Ctrl-C and a closed terminal go to the guard too, and it must stay until the test is gone.
     for s in [SIGINT, SIGTERM, SIGHUP, SIGQUIT] { signal(s, SIG_IGN) }
-    var byte: UInt8 = 0, count = 0
+    // The SMC is open and the fans are read: tell the test that it can start.
+    var byte: UInt8 = 1, count = 0
+    guard write(2, &byte, 1) == 1 else { exit(1) }
     repeat { count = read(0, &byte, 1) } while count < 0 && errno == EINTR
     if count > 0 { exit(0) }
     let end = elapsed + 30
@@ -371,7 +382,7 @@ case "proof", "rehearse":
     pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0)
     // Before the first write to a fan. With no guard there is no test.
     let guardPipe: FileHandle
-    do { guardPipe = try startGuard() } catch { print("The guard did not start: \(error)"); exit(2) }
+    do { guardPipe = try startGuard() } catch { print("No test: \((error as? Stopped)?.why ?? "the guard did not start: \(error)")"); exit(2) }
     var code: Int32 = 0
     do { try proof() } catch { log("STOPPED: \((error as? Stopped)?.why ?? "\(error)")"); code = 1 }
     do {
