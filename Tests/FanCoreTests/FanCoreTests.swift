@@ -176,7 +176,8 @@ func controller(_ smc: SimulatedSMC) throws -> FanController {
     @Test func onlyTheTestedModelIsNotBeta() {
         #expect(MacSupport(model: "Mac17,10", chip: "Apple M5 Max", product: "MacBook Pro") == .tested)
         for product in ["Mac mini", "Mac Studio", "iMac", "unknown", ""] { #expect(MacSupport(model: "Mac16,10", chip: "Apple M4", product: product) == .none) }
-        #expect(MacSupport.product.hasPrefix("Mac"))
+        // The tests on GitHub run on a virtual Mac, which has its own product name.
+        #expect(MacSupport.product.hasPrefix("Mac") || MacSupport.product.hasPrefix("Apple Virtual Machine"))
         for chip in ["Apple M4", "Apple M4 Pro", "Apple M4 Max", "Apple M5", "Apple M5 Pro"] { #expect(MacSupport(model: "Mac99,1", chip: chip, product: "MacBook Pro (14-inch)") == .beta) }
         for chip in ["Apple M1 Max", "Apple M3 Ultra", "Apple M6", "Apple M40", "Intel(R) Core(TM) i9", "unknown"] { #expect(MacSupport(model: "Mac99,1", chip: chip, product: "MacBook Pro (14-inch)") == .none) }
         #expect(MacSupport.tested.heatLimit == 105 && MacSupport.beta.heatLimit == 95)
