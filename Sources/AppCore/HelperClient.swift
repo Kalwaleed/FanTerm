@@ -11,7 +11,8 @@ public enum ClientError: Error, Equatable, CustomStringConvertible {
         case .notInstalled: return "The helper does not run. Quit FanTerm and open it again"
         case .busy: return "Another program controls the fans through the helper"
         case .noAnswer: return "The helper does not answer"
-        case .lost: return "The helper stopped. The fans return to Automatic"
+        // The app cannot confirm it: the helper writes Automatic when it starts again, and macOS starts it again.
+        case .lost: return "The helper stopped. Automatic is expected, but not confirmed"
         case .refused(let text): return "The helper refused: \(text)"
         }
     }
