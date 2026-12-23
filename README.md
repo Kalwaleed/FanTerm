@@ -8,6 +8,23 @@ FanTerm does one job: it holds each fan at the speed that you select. When it qu
 
 *The screenshots show simulated fans.*
 
+## Status: beta
+
+FanTerm is a beta. I use it each day on one Mac, a MacBook Pro with an M5 Max, and that is the only model that I test.
+
+**The M4 is not tested by me.** One tester ran an earlier build on an M4 Max for some minutes, and it worked. I plan no more M4 tests. If you have an M4, you are the tester: watch your Mac, and see [Requirements](#requirements) for what FanTerm does to limit the risk and how to test your model.
+
+**Found a problem?** Open a [GitHub issue](../../issues) for each problem, with:
+
+- the Mac model and the macOS version
+- the FanTerm build: the number in the name of the file that you downloaded, for example `FanTerm-1.0-build8.dmg`
+- what you did, what you expected and what you saw
+- the helper log (see [Problems](#problems))
+
+**Have a fix?** Open a pull request. Say on which Mac you tested it, and make sure that `swift test` passes. I merge it if it works.
+
+Wrong fan control can make a Mac too hot. There is no warranty.
+
 ## Why I made it
 
 **Why a terminal?** Because I love the terminal view. No other reason.
