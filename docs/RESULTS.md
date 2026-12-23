@@ -241,3 +241,27 @@ The update step was started by setting the saved build number back to 5. It was 
 1429 and 1543 near 95 C. In the baseline without a stop, it went to 3000 to 3400 RPM above 95 C. So NOT PASSED with a stop at 95 C proves nothing.
 
 Not repeated with build 6: sleep, the heat limit and the 25-minute hardware test.
+
+## Build 8 on the Mac17,10 — 2026-12-23
+
+The signed and notarized app, macOS 27.3, real fans. Build 8 has the fixes from a review of the source by an outside reader, and from two code reviews after it.
+One script ran all steps with no administrator rights: it set the saved speed, started the app, read the fans each 20 s, and read the helper log.
+
+| Test | Result |
+|---|---|
+| Automatic tests (`swift test`), also on GitHub | 129 passed |
+| Start from standstill with 2500 saved | Both fans manual at 2500 in less than 1 s |
+| 2500 held for 5 minutes, 16 readings | 2491 to 2506 RPM. No cancelled speed |
+| Helper CPU in these 5 minutes | 0.0136% of one core. It was 0.005 to 0.010% with build 6: the helper now reads all cores each 30 s and the fans each 10 s |
+| Full blast for 100 s | 6246 to 6264 and 6737 to 6757 RPM. No cancelled speed |
+| Minimum speed for 100 s | 1346 to 1355 RPM. No cancelled speed |
+| Fan 0 at 3000, fan 1 on Automatic, 80 s | Fan 0 at 2993 to 3004 RPM, fan 1 stayed with macOS. No cancelled speed |
+| Quit, three times | Automatic in the next reading |
+| `kill -9` the app with a speed held | Automatic in the next reading. The helper exited 16 s later |
+| `kill -9` the hardware test (`fanterm-probe proof`, build 7, with `sudo`) | The guard process returned both fans to Automatic in the same second |
+| Overheat and the guard of build 8 | Simulated fans only: `Automatic: heat, 106 C`, and the guard wrote Automatic |
+
+**On the Mac16,5 (M4 Max), build 7, one tester:** a speed held for 5 minutes, a change of speed, the return to macOS, and quit with a speed held. All worked, with no cancelled speed.
+The first speed took 8.2 s. The helper used 0.30% of one core there: that Mac has no `TVDM` sensor, so the helper reads all 146 core sensors each 2 s.
+
+Not tested with build 8: sleep, the heat limit on real fans, and the M4. No more M4 tests are planned.
