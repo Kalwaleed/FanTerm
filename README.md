@@ -21,6 +21,8 @@ FanTerm is a beta. I use it each day on one Mac, a MacBook Pro with an M5 Max, a
 - what you did, what you expected and what you saw
 - the helper log (see [Problems](#problems))
 
+**Found a security fault?** Do not open a public issue. See [SECURITY.md](SECURITY.md).
+
 **Have a fix?** Open a pull request. Say on which Mac you tested it, and make sure that `swift test` passes. I merge it if it works.
 
 Wrong fan control can make a Mac too hot. There is no warranty.
@@ -135,7 +137,7 @@ Why 105 °C: on Automatic, macOS itself let this Mac reach 101 °C at full load.
 
 | Command | Result |
 |---|---|
-| `swift test` | Runs all tests with simulated fans |
+| `swift test` | Runs all tests with simulated fans. GitHub runs them for each push to `main` and each pull request |
 | `swift build && .build/debug/FanTerm --simulate --show` | Starts the app with simulated fans. It writes nothing to the Mac |
 | `kill -USR1 <pid>` | Starts or stops a simulated overheat in that app |
 | `.build/release/fanterm-probe read` | Shows the real fan state. No administrator rights |
@@ -174,4 +176,5 @@ Helper log:
 
 - [Results](docs/RESULTS.md): hardware measurements.
 - [Terms](CONTEXT.md): the words that this project uses.
+- [Security](SECURITY.md): how to report a security fault.
 - [License](LICENSE): MIT, no warranty.
