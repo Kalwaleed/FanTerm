@@ -292,8 +292,9 @@ Before it, FanTerm refused a speed with "Too hot (macOS heat warning)". The user
 |---|---|
 | Full blast while the Mac was hot | Stayed on, as the user reported |
 | `notifyutil -g com.apple.system.thermalpressurelevel` | 2 (Heavy) |
+| Full blast, a later look at the window | Requests and targets 6250 and 6750, speeds 6240 and 6750 RPM |
 
 This is the first use of Full blast at Heavy pressure on real fans. Build 9 returned the fans to Automatic there.
 
-Not recorded: the fan speeds, the core temperature, the load and how long Heavy lasted. Not tested on real fans: the cutoff
+Not recorded: the pressure level at the time of the speeds, the core temperature, the load and how long Heavy lasted. Not tested on real fans: the cutoff
 above Heavy and the 105 °C limit during Full blast.
