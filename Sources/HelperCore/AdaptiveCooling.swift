@@ -9,7 +9,7 @@ struct CoolingCurve {
 
     mutating func update(core: Float, pressure: ThermalPressure, now: DispatchTime) {
         let demand: Int
-        if pressure == .moderate || core >= 95 { demand = 100 }
+        if pressure >= .moderate || core >= 95 { demand = 100 }
         else if core >= 90 { demand = 80 }
         else if core >= 85 { demand = 65 }
         else if core >= 80 { demand = 50 }
@@ -48,7 +48,8 @@ struct AdaptiveCooling {
 
     mutating func update(_ requests: [Int: Int], fans: FanController, heat: HeatSensor,
                          grace: Double, interrupted: () -> Bool, log: (String) -> Void) throws {
-        let sample = try heat.coolingSample()
+        let fullBlast = fans.limits.indices.allSatisfy { (requests[$0] ?? held[$0]?.request) == fans.limits[$0].max }
+        let sample = try heat.coolingSample(fullBlast: fullBlast)
         let now = DispatchTime.now()
         curve.update(core: sample.core, pressure: sample.pressure, now: now)
         for fan in fans.limits.indices {
