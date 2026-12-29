@@ -282,3 +282,19 @@ requests. The helper sampled Automatic targets of zero on both fans at handoff.
 Both fans stayed in manual mode during these readings. The saved requests remained 3,000 RPM.
 No deliberate thermal load was applied. Full blast during Moderate pressure, the emergency
 cutoffs and the nonzero Automatic floor were exercised in simulation only for this build.
+
+## Build 10 on Mac17,10 — 2026-12-29
+
+Build 10 from `main` (29ecefa), Developer ID signed and notarized, installed in Applications. All 145 automated tests passed on GitHub.
+Before it, FanTerm refused a speed with "Too hot (macOS heat warning)". The user reported build 8.
+
+| Check | Result |
+|---|---|
+| Full blast while the Mac was hot | Stayed on, as the user reported |
+| `notifyutil -g com.apple.system.thermalpressurelevel` | 2 (Heavy) |
+| Full blast, a later look at the window | Requests and targets 6250 and 6750, speeds 6240 and 6750 RPM |
+
+This is the first use of Full blast at Heavy pressure on real fans. Build 9 returned the fans to Automatic there.
+
+Not recorded: the pressure level at the time of the speeds, the core temperature, the load and how long Heavy lasted. Not tested on real fans: the cutoff
+above Heavy and the 105 °C limit during Full blast.
