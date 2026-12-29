@@ -92,6 +92,49 @@ final class Client {
         #expect(rig.automatic)
     }
 
+    @Test func fullBlastStartsAndHoldsAtHeavyPressure() throws {
+        let rig = try Rig(adaptiveCooling: true), c = Client(rig)
+        _ = c.line()
+        rig.pressure = .heavy
+        #expect(c.ask("full") == "ok")
+        rig.server.pressureChanged()
+        usleep(180_000)
+        #expect(rig.mode(0) == .manual && rig.mode(1) == .manual)
+        #expect(rig.target(0) == 6250 && rig.target(1) == 6750)
+        rig.core = 105
+        #expect(c.line() == "cancelled heat yes 105 C")
+        #expect(rig.automatic)
+    }
+
+    @Test func pressureAboveHeavyEndsFullBlast() throws {
+        for level in [ThermalPressure.trapping, .sleeping] {
+            let rig = try Rig(adaptiveCooling: true), c = Client(rig)
+            _ = c.line()
+            #expect(c.ask("full") == "ok")
+            rig.pressure = level
+            #expect(c.line() == "cancelled heat yes macOS heat warning")
+            #expect(rig.automatic)
+            #expect(c.ask("full") == "cancelled heat yes macOS heat warning")
+            #expect(rig.automatic)
+        }
+    }
+
+    @Test func heavyPressureRefusesEachRequestBelowFullBlast() throws {
+        let rig = try Rig(adaptiveCooling: true), c = Client(rig)
+        _ = c.line()
+        rig.pressure = .heavy
+        // One fan at its maximum is not Full blast: the other fan is on Automatic.
+        for command in ["set 0 3000", "set 0 6250"] {
+            #expect(c.ask(command) == "cancelled heat yes macOS heat warning")
+            #expect(c.line() == "error macOS heat warning")
+            #expect(rig.automatic)
+        }
+        // A lower request ends Full blast.
+        #expect(c.ask("full") == "ok")
+        #expect(c.ask("set 0 3000") == "cancelled heat yes macOS heat warning")
+        #expect(rig.automatic)
+    }
+
     @Test func fullBlastRequiresPressureAndCoreReadings() throws {
         let rig = try Rig(adaptiveCooling: true), c = Client(rig)
         _ = c.line()

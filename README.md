@@ -44,7 +44,7 @@ On my Mac, FanTerm uses about 0.1% of one core with its window open. The app tha
 - **Low CPU use:** about 0.1% of one core with the window open. No timer runs in the app when the window is hidden.
 - **No third-party packages.** Swift and AppKit only. No network access.
 
-## Adaptive cooling in build 9
+## Adaptive cooling since build 9
 
 On Mac17,10 without the `Ftst` switch, the slider and presets set your **request**. The helper chooses the highest of your request, that fan's last Automatic target immediately before taking control, and the temperature boost. The window shows your request, the applied target and measured RPM separately. **Automatic** releases control and clears the sample. Fans left on Automatic stay with macOS.
 
@@ -52,7 +52,7 @@ The Automatic target is a snapshot. In manual mode the target field shows FanTer
 
 The helper checks core sensors every two seconds. The boost is 50% of each fan's maximum at 80 °C, 65% at 85 °C, 80% at 90 °C and 100% at 95 °C. Below 80 °C there is no temperature boost. Moderate thermal pressure also requests 100% for each controlled fan. Increases apply on the next reading. Reductions require at least ten seconds of lower demand. These are FanTerm defaults. The curve and emergency transitions have been tested in simulation.
 
-For example, with a 3,000 RPM request, a 3,700 RPM Automatic target and a 6,250 RPM maximum, the helper holds at least 3,700 RPM. At 90 °C it targets 5,000 RPM. **Full blast** requests each fan's own maximum in one command, even during moderate pressure. Emergency cutoffs still apply.
+For example, with a 3,000 RPM request, a 3,700 RPM Automatic target and a 6,250 RPM maximum, the helper holds at least 3,700 RPM. At 90 °C it targets 5,000 RPM. **Full blast** requests each fan's own maximum in one command, even during Moderate pressure and, since build 10, Heavy pressure. Automatic could only make the fans slower then. A lower request still ends at Heavy. The 105 °C limit, higher pressure and the fault cutoffs still apply. Full blast at Heavy pressure is tested in simulation only.
 
 To roll back, select Automatic, quit FanTerm, restore the previous signed app in Applications, then reopen it and verify helper approval. The previous build treats saved requests as fixed speeds.
 
@@ -135,7 +135,7 @@ The rules are in the helper, so they also work when the app hangs.
 |---|---|
 | The app quits, crashes or disconnects | Automatic |
 | The Mac goes to sleep | Automatic, so that the fans can stop. Your speed returns about 5 seconds after you wake the Mac |
-| A core reaches 105 °C (95 °C on a beta model), or pressure reaches Heavy (Moderate on fixed-speed models) | Automatic. The app forgets the speed |
+| A core reaches 105 °C (95 °C on a beta model), or pressure reaches Heavy (above Heavy during Full blast, Moderate on fixed-speed models) | Automatic. The app forgets the speed |
 | Adaptive cooling loses pressure data, cannot read core temperatures after retries, loses a target, or sees less than 70% of target for 10 seconds | Automatic. The app keeps the request for the next start |
 | Fixed-speed mode cannot read the temperature for about 6 seconds | Automatic. The app keeps the speed for the next start |
 | A write is not confirmed | Automatic |

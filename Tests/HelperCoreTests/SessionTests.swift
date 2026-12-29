@@ -48,13 +48,18 @@ final class Saved {
         #expect(await app.eventually { rig.automatic })
     }
 
-    @Test func fullBlastAtModeratePressureUsesBothMaxima() async throws {
+    @Test func fullBlastHoldsBothMaximaUntilPressureIsAboveHeavy() async throws {
         let rig = try Rig(adaptiveCooling: true), app = try App(rig)
         rig.pressure = .moderate
         app.session.apply(app.session.fullBlast)
         #expect(await app.eventually { app.session.settings.lastSpeeds == [6250, 6750] })
         #expect(rig.target(0) == 6250 && rig.target(1) == 6750)
         rig.pressure = .heavy
+        rig.server.pressureChanged()
+        try await Task.sleep(nanoseconds: 180_000_000)
+        #expect(rig.target(0) == 6250 && rig.target(1) == 6750)
+        #expect(app.session.speeds == [6250, 6750] && app.session.notice == nil)
+        rig.pressure = .trapping
         rig.server.pressureChanged()
         #expect(await app.eventually { rig.automatic && app.session.speeds == [nil, nil] })
         #expect(app.session.settings.lastSpeeds == [nil, nil])

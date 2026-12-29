@@ -39,9 +39,11 @@ public final class HeatSensor {
     }
 
     /// A boost needs actual core readings even when pressure is nominal.
-    func coolingSample() throws -> (core: Float, pressure: ThermalPressure) {
+    /// - Parameter fullBlast: every fan is requested at its maximum. Automatic can then only make the fans slower, so Heavy
+    ///   pressure does not end it. The core limit and each higher pressure still do.
+    func coolingSample(fullBlast: Bool) throws -> (core: Float, pressure: ThermalPressure) {
         guard let level = pressure() else { throw CoolingFault("macOS pressure unavailable") }
-        guard level < .heavy else { throw CoolingFault("macOS heat warning", heat: true) }
+        guard level < .heavy || (fullBlast && level == .heavy) else { throw CoolingFault("macOS heat warning", heat: true) }
         guard let core = readCore(), core > 5, core < 150 else { throw CoolingFault("temperature not readable") }
         guard core < limit else { throw CoolingFault("\(Int(core)) C", heat: true) }
         return (core, level)

@@ -9,5 +9,5 @@
 | Limits | The minimum and maximum speed of one fan, read from the SMC |
 | Helper | The root program that writes to the SMC |
 | Last speed | The saved speed that the app sends again at start |
-| Overheat | Adaptive cooling returns to Automatic at 105 °C or Heavy pressure. Beta Macs use 95 °C or Moderate pressure |
+| Overheat | Adaptive cooling returns to Automatic at 105 °C or Heavy pressure. Full blast continues at Heavy and ends above it. Beta Macs use 95 °C or Moderate pressure |
 | Proof | The step 1 hardware test (`scripts/step1.sh`) |
